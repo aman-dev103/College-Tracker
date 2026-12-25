@@ -22,7 +22,7 @@ object AppUpdater {
 
     // Points at the public GitHub repo's latest release.
     const val GITHUB_RELEASES_API =
-        "https://api.github.com/repos/sbaman/College-Tracker/releases/latest"
+        "https://api.github.com/repos/aman-dev103/College-Tracker/releases/latest"
 
     sealed interface UpdateState {
         data object Idle : UpdateState
