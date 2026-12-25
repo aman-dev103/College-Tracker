@@ -45,6 +45,17 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         repository.attendanceLog
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val holidayDates: StateFlow<Set<String>> = repository.holidayDates
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val extraClasses: StateFlow<List<com.collegemanager.app.data.ExtraClassWithSubject>> =
+        repository.extraClasses
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val examEvents: StateFlow<List<com.collegemanager.app.data.ExamEvent>> =
+        repository.examEvents
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     fun todaySchedules(): List<ScheduleWithSubject> {
         val today = java.time.LocalDate.now().dayOfWeek.value
         return schedules.value.filter { it.dayOfWeek == today }
@@ -73,20 +84,22 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         viewModelScope.launch { repository.deleteSubject(id) }
     }
 
-    fun addSchedule(subjectId: Long, dayOfWeek: Int, startMinutes: Int, endMinutes: Int) {
+    fun addSchedule(subjectId: Long, dayOfWeek: Int, startMinutes: Int, endMinutes: Int,
+                    room: String = "") {
         viewModelScope.launch {
             repository.addSchedule(
                 ClassSchedule(subjectId = subjectId, dayOfWeek = dayOfWeek,
-                    startMinutes = startMinutes, endMinutes = endMinutes)
+                    startMinutes = startMinutes, endMinutes = endMinutes, room = room)
             )
         }
     }
 
-    fun updateSchedule(id: Long, subjectId: Long, dayOfWeek: Int, startMinutes: Int, endMinutes: Int) {
+    fun updateSchedule(id: Long, subjectId: Long, dayOfWeek: Int, startMinutes: Int,
+                       endMinutes: Int, room: String = "") {
         viewModelScope.launch {
             repository.updateSchedule(
                 ClassSchedule(id = id, subjectId = subjectId, dayOfWeek = dayOfWeek,
-                    startMinutes = startMinutes, endMinutes = endMinutes)
+                    startMinutes = startMinutes, endMinutes = endMinutes, room = room)
             )
         }
     }
@@ -127,6 +140,47 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
     fun saveMarks(marks: Marks) {
         viewModelScope.launch { repository.saveMarks(marks) }
+    }
+
+    fun markClassCancelled(scheduleId: Long, subjectId: Long, date: String = LocalDate.now().toString()) {
+        viewModelScope.launch {
+            repository.markClassCancelled(scheduleId, subjectId, date)
+        }
+    }
+
+    fun toggleHoliday(date: String) {
+        viewModelScope.launch { repository.toggleHoliday(date) }
+    }
+
+    fun addExtraClass(subjectId: Long, date: String, startMinutes: Int,
+                      endMinutes: Int, room: String, present: Boolean) {
+        viewModelScope.launch {
+            repository.addExtraClass(
+                com.collegemanager.app.data.ExtraClass(
+                    subjectId = subjectId, date = date,
+                    startMinutes = startMinutes, endMinutes = endMinutes, room = room
+                ), present
+            )
+        }
+    }
+
+    fun deleteExtraClass(id: Long) {
+        viewModelScope.launch { repository.deleteExtraClass(id) }
+    }
+
+    fun addExamEvent(title: String, subjectName: String, dateMillis: Long, type: String) {
+        viewModelScope.launch {
+            repository.addExamEvent(
+                com.collegemanager.app.data.ExamEvent(
+                    title = title, subjectName = subjectName,
+                    dateMillis = dateMillis, type = type
+                )
+            )
+        }
+    }
+
+    fun deleteExamEvent(id: Long) {
+        viewModelScope.launch { repository.deleteExamEvent(id) }
     }
 
     fun predict(targetCgpa: Double): Grading.CgpaResult =

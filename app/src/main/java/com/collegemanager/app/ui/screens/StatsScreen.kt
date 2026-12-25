@@ -71,15 +71,20 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val totalMax = Grading.totalMax(finalMax)
     val haptics = LocalHapticFeedback.current
 
-    val attendanceCounts = remember(attendance) {
-        attendance.groupBy { it.subjectId }.mapValues { (_, list) ->
+    val holidayDates by vm.holidayDates.collectAsState()
+    // CANCELLED lectures and holiday dates never count toward percentages.
+    val countedAttendance = remember(attendance, holidayDates) {
+        attendance.filter { it.status != "CANCELLED" && it.date !in holidayDates }
+    }
+    val attendanceCounts = remember(countedAttendance) {
+        countedAttendance.groupBy { it.subjectId }.mapValues { (_, list) ->
             val present = list.count { it.status == "PRESENT" }
             present to list.size
         }
     }
-    val totals = remember(attendance) {
-        val present = attendance.count { it.status == "PRESENT" }
-        val total = attendance.size
+    val totals = remember(countedAttendance) {
+        val present = countedAttendance.count { it.status == "PRESENT" }
+        val total = countedAttendance.size
         Triple(total, present, total - present)
     }
     val overallPct = remember(totals) {
@@ -235,6 +240,10 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         vm.markAttendance(cls.subjectId, cls.id, false)
                                     }) { Text("Absent") }
+                                    TextButton(onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        vm.markClassCancelled(cls.id, cls.subjectId, today)
+                                    }) { Text("Cancelled") }
                                 }
                             }
                         }
@@ -419,7 +428,11 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                 } else {
                     items(log.take(100), key = { "log_${it.id}" }) { entry ->
                         val present = entry.status == "PRESENT"
-                        val color = if (present) SafeGreen else MaterialTheme.colorScheme.error
+                        val color = when (entry.status) {
+                            "CANCELLED" -> MaterialTheme.colorScheme.onSurfaceVariant
+                            "PRESENT" -> SafeGreen
+                            else -> MaterialTheme.colorScheme.error
+                        }
                         AppCard(appAnimateItem()) {
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -440,14 +453,19 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                val (chipText, chipColor) = when (entry.status) {
+                                    "CANCELLED" -> "Cancelled" to MaterialTheme.colorScheme.onSurfaceVariant
+                                    "PRESENT" -> "Present" to SafeGreen
+                                    else -> "Absent" to MaterialTheme.colorScheme.error
+                                }
                                 AssistChip(
                                     onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     },
                                     label = {
                                         Text(
-                                            if (present) "Present" else "Absent",
-                                            color = color,
+                                            chipText,
+                                            color = chipColor,
                                             fontWeight = FontWeight.Bold
                                         )
                                     },

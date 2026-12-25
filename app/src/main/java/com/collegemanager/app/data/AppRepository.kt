@@ -8,6 +8,7 @@ import androidx.glance.appwidget.updateAll
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 class AppRepository(private val db: AppDatabase, private val context: Context) {
 
@@ -19,6 +20,10 @@ class AppRepository(private val db: AppDatabase, private val context: Context) {
     val marks: Flow<List<Marks>> = db.marksDao().getAll()
     val attendanceLog: Flow<List<AttendanceLog>> = db.attendanceDao().getLogWithSubject()
     val semesters: Flow<List<SemesterRecord>> = db.semesterDao().getAll()
+    val holidayDates: Flow<Set<String>> =
+        db.holidayDao().getAllDates().map { it.toSet() }
+    val extraClasses: Flow<List<ExtraClassWithSubject>> = db.extraClassDao().getAllWithSubject()
+    val examEvents: Flow<List<ExamEvent>> = db.examEventDao().getAll()
 
     suspend fun addSubject(subject: Subject): Long {
         val id = db.subjectDao().upsert(subject)
@@ -61,6 +66,9 @@ class AppRepository(private val db: AppDatabase, private val context: Context) {
             db.scheduleDao().deleteAll()
             db.marksDao().deleteAll()
             db.subjectDao().deleteAll()
+            db.holidayDao().deleteAll()
+            db.extraClassDao().deleteAll()
+            db.examEventDao().deleteAll()
         }
         appSettings.setCurrentSemester(sem + 1)
         refreshWidget()
@@ -116,6 +124,58 @@ class AppRepository(private val db: AppDatabase, private val context: Context) {
         refreshWidget()
     }
 
+    /** Logs a class as cancelled — excluded from attendance percentages. */
+    suspend fun markClassCancelled(scheduleId: Long, subjectId: Long, date: String) {
+        val existing = db.attendanceDao().getForSchedule(scheduleId, date)
+        db.attendanceDao().upsert(
+            Attendance(
+                id = existing?.id ?: 0,
+                subjectId = subjectId,
+                date = date,
+                status = "CANCELLED"
+            )
+        )
+        refreshWidget()
+    }
+
+    // ---------- Holidays ----------
+
+    suspend fun toggleHoliday(date: String) {
+        if (db.holidayDao().isHoliday(date) > 0) db.holidayDao().delete(date)
+        else db.holidayDao().upsert(Holiday(date))
+    }
+
+    // ---------- Extra / makeup classes ----------
+
+    suspend fun addExtraClass(extra: ExtraClass, present: Boolean) {
+        db.withTransaction {
+            db.extraClassDao().upsert(extra)
+            // Extras count toward attendance like a normal lecture.
+            val existing = db.attendanceDao().getAll().first()
+                .firstOrNull { it.subjectId == extra.subjectId && it.date == extra.date }
+            db.attendanceDao().upsert(
+                Attendance(
+                    id = existing?.id ?: 0,
+                    subjectId = extra.subjectId,
+                    date = extra.date,
+                    status = if (present) "PRESENT" else "ABSENT"
+                )
+            )
+        }
+        refreshWidget()
+    }
+
+    suspend fun deleteExtraClass(id: Long) {
+        db.extraClassDao().delete(id)
+        refreshWidget()
+    }
+
+    // ---------- Exam / viva countdown events ----------
+
+    suspend fun addExamEvent(event: ExamEvent): Long = db.examEventDao().upsert(event)
+
+    suspend fun deleteExamEvent(id: Long) = db.examEventDao().delete(id)
+
     suspend fun rescheduleReminders() {
         DailyReminderScheduler.scheduleAll(context)
         AutoMuteScheduler.sync(context)
@@ -140,6 +200,16 @@ class AppRepository(private val db: AppDatabase, private val context: Context) {
         .put("id", s.id).put("subjectId", s.subjectId)
         .put("dayOfWeek", s.dayOfWeek)
         .put("startMinutes", s.startMinutes).put("endMinutes", s.endMinutes)
+        .put("room", s.room)
+
+    private fun extraClassJson(e: ExtraClass) = org.json.JSONObject()
+        .put("id", e.id).put("subjectId", e.subjectId).put("date", e.date)
+        .put("startMinutes", e.startMinutes).put("endMinutes", e.endMinutes)
+        .put("room", e.room)
+
+    private fun examEventJson(e: ExamEvent) = org.json.JSONObject()
+        .put("id", e.id).put("title", e.title).put("subjectName", e.subjectName)
+        .put("dateMillis", e.dateMillis).put("type", e.type)
 
     private fun attendanceJson(a: Attendance) = org.json.JSONObject()
         .put("id", a.id).put("subjectId", a.subjectId)
@@ -164,6 +234,9 @@ class AppRepository(private val db: AppDatabase, private val context: Context) {
         val att = db.attendanceDao().getAll().first()
         val mrk = db.marksDao().getAll().first()
         val sems = db.semesterDao().getAll().first()
+        val hols = db.holidayDao().getAllDates().first()
+        val extras = db.extraClassDao().getAllWithSubject().first()
+        val exams = db.examEventDao().getAll().first()
 
         fun arr(list: List<org.json.JSONObject>) = org.json.JSONArray(list)
         return org.json.JSONObject()
@@ -175,6 +248,11 @@ class AppRepository(private val db: AppDatabase, private val context: Context) {
             .put("attendance", arr(att.map { attendanceJson(it) }))
             .put("marks", arr(mrk.map { marksJson(it) }))
             .put("semesters", arr(sems.map { semesterJson(it) }))
+            .put("holidays", arr(hols.map { org.json.JSONObject().put("date", it) }))
+            .put("extraClasses", arr(extras.map { extraClassJson(
+                ExtraClass(it.id, it.subjectId, it.date, it.startMinutes, it.endMinutes, it.room)
+            ) }))
+            .put("examEvents", arr(exams.map { examEventJson(it) }))
             .put(
                 "settings", org.json.JSONObject()
                     .put("marksStructure", com.collegemanager.app.settings.AppSettings.marksStructure.value)
@@ -206,7 +284,8 @@ class AppRepository(private val db: AppDatabase, private val context: Context) {
                 id = o.optLong("id", 0), subjectId = o.optLong("subjectId"),
                 dayOfWeek = o.optInt("dayOfWeek", 1),
                 startMinutes = o.optInt("startMinutes", 0),
-                endMinutes = o.optInt("endMinutes", 0)
+                endMinutes = o.optInt("endMinutes", 0),
+                room = o.optString("room", "")
             )
         }
         val attendance = (0 until parseArray("attendance").length()).map { i ->
@@ -235,17 +314,46 @@ class AppRepository(private val db: AppDatabase, private val context: Context) {
             )
         }
 
+        val holidays = (0 until parseArray("holidays").length()).map { i ->
+            Holiday(parseArray("holidays").getJSONObject(i).optString("date"))
+        }
+        val extras = (0 until parseArray("extraClasses").length()).map { i ->
+            val o = parseArray("extraClasses").getJSONObject(i)
+            ExtraClass(
+                id = o.optLong("id", 0), subjectId = o.optLong("subjectId"),
+                date = o.optString("date"),
+                startMinutes = o.optInt("startMinutes", 0),
+                endMinutes = o.optInt("endMinutes", 0),
+                room = o.optString("room", "")
+            )
+        }
+        val exams = (0 until parseArray("examEvents").length()).map { i ->
+            val o = parseArray("examEvents").getJSONObject(i)
+            ExamEvent(
+                id = o.optLong("id", 0), title = o.optString("title"),
+                subjectName = o.optString("subjectName"),
+                dateMillis = o.optLong("dateMillis", 0),
+                type = o.optString("type", "EXAM")
+            )
+        }
+
         db.withTransaction {
             db.attendanceDao().deleteAll()
             db.scheduleDao().deleteAll()
             db.marksDao().deleteAll()
             db.semesterDao().deleteAll()
             db.subjectDao().deleteAll()
+            db.holidayDao().deleteAll()
+            db.extraClassDao().deleteAll()
+            db.examEventDao().deleteAll()
             subjects.forEach { db.subjectDao().upsert(it) }
             schedules.forEach { db.scheduleDao().upsert(it) }
             attendance.forEach { db.attendanceDao().upsert(it) }
             marks.forEach { db.marksDao().upsert(it) }
             semesters.forEach { db.semesterDao().upsert(it) }
+            holidays.forEach { db.holidayDao().upsert(it) }
+            extras.forEach { db.extraClassDao().upsert(it) }
+            exams.forEach { db.examEventDao().upsert(it) }
         }
         refreshWidget()
 
@@ -272,6 +380,9 @@ class AppRepository(private val db: AppDatabase, private val context: Context) {
             db.marksDao().deleteAll()
             db.semesterDao().deleteAll()
             db.subjectDao().deleteAll()
+            db.holidayDao().deleteAll()
+            db.extraClassDao().deleteAll()
+            db.examEventDao().deleteAll()
         }
         refreshWidget()
     }

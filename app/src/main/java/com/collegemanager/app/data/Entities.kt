@@ -30,7 +30,39 @@ data class ClassSchedule(
     val dayOfWeek: Int,
     // minutes since midnight
     val startMinutes: Int,
-    val endMinutes: Int
+    val endMinutes: Int,
+    // optional room / lab tag, e.g. "Room 204", "IT Lab 2"
+    val room: String = ""
+)
+
+/** A date marked as a holiday — classes that day are dimmed and never counted. */
+@Entity(tableName = "holidays")
+data class Holiday(
+    @PrimaryKey val date: String // ISO local date, e.g. "2026-11-06"
+)
+
+/** One-off class logged for a specific date (makeup / extra lecture). */
+@Entity(tableName = "extra_classes")
+data class ExtraClass(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val subjectId: Long,
+    // ISO local date
+    val date: String,
+    val startMinutes: Int,
+    val endMinutes: Int,
+    val room: String = ""
+)
+
+/** Countdown event shown on the Schedule screen (exam / viva / assignment). */
+@Entity(tableName = "exam_events")
+data class ExamEvent(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val subjectName: String = "",
+    // epoch millis at start of day
+    val dateMillis: Long,
+    // "EXAM", "VIVA" or "ASSIGNMENT"
+    val type: String = "EXAM"
 )
 
 @Entity(

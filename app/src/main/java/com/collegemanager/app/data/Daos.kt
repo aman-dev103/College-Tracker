@@ -73,7 +73,8 @@ data class ScheduleWithSubject(
     val endMinutes: Int,
     val subjectName: String,
     val credits: Int,
-    val professor: String = ""
+    val professor: String = "",
+    val room: String = ""
 )
 
 @Dao
@@ -96,10 +97,12 @@ interface AttendanceDao {
     suspend fun upsert(attendance: Attendance): Long
 
     @Query("""
-        SELECT subjectId, 
-               SUM(CASE WHEN status = 'PRESENT' THEN 1 ELSE 0 END) * 100.0 / COUNT(*) AS percentage
-        FROM attendance
-        GROUP BY subjectId
+        SELECT a.subjectId,
+               SUM(CASE WHEN a.status = 'PRESENT' THEN 1 ELSE 0 END) * 100.0 / COUNT(*) AS percentage
+        FROM attendance a
+        WHERE a.status != 'CANCELLED'
+          AND NOT EXISTS (SELECT 1 FROM holidays h WHERE h.date = a.date)
+        GROUP BY a.subjectId
     """)
     fun getAttendancePercentages(): Flow<List<SubjectAttendancePct>>
 
@@ -138,5 +141,68 @@ interface MarksDao {
     suspend fun upsert(marks: Marks)
 
     @Query("DELETE FROM marks")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface HolidayDao {
+    @Query("SELECT date FROM holidays")
+    fun getAllDates(): Flow<List<String>>
+
+    @Query("SELECT COUNT(*) FROM holidays WHERE date = :date")
+    suspend fun isHoliday(date: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(holiday: Holiday)
+
+    @Query("DELETE FROM holidays WHERE date = :date")
+    suspend fun delete(date: String)
+
+    @Query("DELETE FROM holidays")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface ExtraClassDao {
+    @Query("""
+        SELECT e.*, sub.name AS subjectName
+        FROM extra_classes e
+        JOIN subjects sub ON sub.id = e.subjectId
+        ORDER BY e.date, e.startMinutes
+    """)
+    fun getAllWithSubject(): Flow<List<ExtraClassWithSubject>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(extra: ExtraClass): Long
+
+    @Query("DELETE FROM extra_classes WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM extra_classes")
+    suspend fun deleteAll()
+}
+
+data class ExtraClassWithSubject(
+    val id: Long,
+    val subjectId: Long,
+    val date: String,
+    val startMinutes: Int,
+    val endMinutes: Int,
+    val room: String,
+    val subjectName: String
+)
+
+@Dao
+interface ExamEventDao {
+    @Query("SELECT * FROM exam_events ORDER BY dateMillis")
+    fun getAll(): Flow<List<ExamEvent>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(event: ExamEvent): Long
+
+    @Query("DELETE FROM exam_events WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM exam_events")
     suspend fun deleteAll()
 }
