@@ -78,12 +78,14 @@ import com.collegemanager.app.settings.AppSettings
 import com.collegemanager.app.ui.AppViewModel
 import com.collegemanager.app.ui.screens.AboutScreen
 import com.collegemanager.app.ui.screens.CGPAScreen
+import com.collegemanager.app.ui.screens.HelpFeedbackScreen
 import com.collegemanager.app.ui.screens.MarksScreen
 import com.collegemanager.app.ui.screens.PredictorScreen
 import com.collegemanager.app.ui.screens.ScheduleScreen
 import com.collegemanager.app.ui.screens.SettingsScreen
 import com.collegemanager.app.ui.screens.StatsScreen
 import com.collegemanager.app.ui.components.LocalOpenAbout
+import com.collegemanager.app.ui.components.LocalOpenHelp
 import com.collegemanager.app.ui.components.LocalTerminalNav
 import com.collegemanager.app.ui.components.TerminalBus
 import com.collegemanager.app.ui.theme.CollegeManagerTheme
@@ -501,6 +503,9 @@ fun AppNav(vm: AppViewModel) {
             },
             LocalOpenAbout provides {
                 navController.navigate("about") { launchSingleTop = true }
+            },
+            LocalOpenHelp provides {
+                navController.navigate("help") { launchSingleTop = true }
             }
         ) {
             NavHost(
@@ -528,6 +533,9 @@ fun AppNav(vm: AppViewModel) {
             }
             composable("about") {
                 AboutScreen(onBack = { navController.popBackStack() })
+            }
+            composable("help") {
+                HelpFeedbackScreen(onBack = { navController.popBackStack() })
             }
             }
         }

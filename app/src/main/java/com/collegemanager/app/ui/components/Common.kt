@@ -59,6 +59,9 @@ val LocalTerminalNav = compositionLocalOf<(@Composable () -> Unit)?> { null }
 /** Opens the About screen — provided by the nav host, consumed by the menu. */
 val LocalOpenAbout = compositionLocalOf<(() -> Unit)?> { null }
 
+/** Opens the Help & Feedback screen — provided by the nav host, consumed by the menu. */
+val LocalOpenHelp = compositionLocalOf<(() -> Unit)?> { null }
+
 data class OverflowAction(val label: String, val onClick: () -> Unit)
 
 /** LazyColumn item animation driven by the active motion spec (spring or standard). */
@@ -380,6 +383,7 @@ fun ProfileSheetMenu(actions: List<OverflowAction>) {
     var expanded by remember { mutableStateOf(false) }
     var donateOpen by remember { mutableStateOf(false) }
     val openAbout = LocalOpenAbout.current
+    val openHelp = LocalOpenHelp.current
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     // Icon tilts 45° (grid → diamond) while the menu is open; stiff spring snap.
     val iconRotation by androidx.compose.animation.core.animateFloatAsState(
@@ -466,6 +470,8 @@ fun ProfileSheetMenu(actions: List<OverflowAction>) {
                                 donateOpen = true
                             } else if (label == "About" && action == null) {
                                 openAbout?.invoke()
+                            } else if (label.startsWith("Help") && action == null) {
+                                openHelp?.invoke()
                             } else {
                                 action?.onClick?.invoke()
                             }
