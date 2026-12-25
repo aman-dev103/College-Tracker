@@ -101,7 +101,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
             ) {
                 Text(
-                    "v1.0.0",
+                    "v${BuildConfig.VERSION_NAME}",
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
@@ -343,6 +343,12 @@ fun AboutScreen(onBack: () -> Unit) {
                                     color = Color(0xFF34D399)
                                 )
                             }
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = { scope.launch { AppUpdater.checkForUpdates() } },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp)
+                            ) { Text("Check again") }
                         }
                         AppUpdater.UpdateState.Idle -> {
                             Button(
