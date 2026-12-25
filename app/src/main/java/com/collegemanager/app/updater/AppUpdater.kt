@@ -17,7 +17,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** GitHub Releases APK updater with optional bsdiff delta patches. */
+/** GitHub Releases full-APK updater. */
 object AppUpdater {
 
     const val GITHUB_RELEASES_API =
@@ -30,10 +30,7 @@ object AppUpdater {
             val version: String,
             val notes: String,
             val apkUrl: String,
-            val sizeBytes: Long,
-            val isDelta: Boolean,
-            val patchUrl: String?,
-            val patchSizeBytes: Long
+            val sizeBytes: Long
         ) : UpdateState
         data object UpToDate : UpdateState
         data class Downloading(
@@ -41,7 +38,6 @@ object AppUpdater {
             val downloadedBytes: Long,
             val totalBytes: Long
         ) : UpdateState
-        data object Patching : UpdateState
         data object ReadyToInstall : UpdateState
         data class Error(val message: String) : UpdateState
     }
@@ -128,22 +124,16 @@ object AppUpdater {
                 } ?: emptyList()
 
                 val apk = assets.firstOrNull {
+                    it.name.equals("app-release.apk", ignoreCase = true)
+                } ?: assets.firstOrNull {
                     it.name.endsWith(".apk", ignoreCase = true)
                 } ?: return@withContext UpdateState.Error("No APK asset in latest release")
 
-                // Delta-first: look for patch_v<installed>_to_v<new>.bsdiff
-                val newVer = tag.trimStart('v', 'V')
-                val patchName = "patch_v${BuildConfig.VERSION_NAME}_to_v$newVer.bsdiff"
-                val patch = assets.firstOrNull { it.name.equals(patchName, true) }
-
                 UpdateState.Available(
-                    version = newVer,
+                    version = tag.trimStart('v', 'V'),
                     notes = release.optString("body", "").take(2000),
                     apkUrl = apk.url,
-                    sizeBytes = apk.size,
-                    isDelta = patch != null,
-                    patchUrl = patch?.url,
-                    patchSizeBytes = patch?.size ?: 0
+                    sizeBytes = apk.size
                 )
             } catch (e: Exception) {
                 UpdateState.Error(e.message ?: "Update check failed")
@@ -152,8 +142,6 @@ object AppUpdater {
     }
 
     private var apkFile: File? = null
-    private var pendingPatchUrl: String? = null
-    private var pendingApkUrl: String? = null
     private var appContext: Context? = null
 
     private fun openAssetConnection(url: String): Pair<HttpURLConnection, Int> {
@@ -216,51 +204,13 @@ object AppUpdater {
         }
     }
 
-    /**
-     * Downloads the update. For delta releases, fetches the .bsdiff patch and
-     * reconstructs the APK locally; falls back to the full APK on any failure.
-     */
+    /** Downloads the full release APK with live progress. */
     suspend fun download(context: Context, available: UpdateState.Available) {
         appContext = context.applicationContext
-        pendingPatchUrl = available.patchUrl
-        pendingApkUrl = available.apkUrl
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         // Clear stale/partial downloads from previous attempts.
         File(dir, "update.apk").delete()
         File(dir, "update.bsdiff").delete()
-
-        if (available.isDelta && available.patchUrl != null) {
-            val patchFile = File(dir, "update.bsdiff")
-            try {
-                withRetry {
-                    downloadTo(available.patchUrl, patchFile) { p, d, t ->
-                        _state.value = UpdateState.Downloading(p, d, t)
-                    }
-                }
-                _state.value = UpdateState.Patching
-                val result = withContext(Dispatchers.IO) {
-                    try {
-                        val oldApk = File(context.applicationInfo.sourceDir)
-                        val out = File(dir, "update.apk")
-                        val patched = BsPatch.patch(
-                            oldApk.readBytes(), patchFile.readBytes()
-                        )
-                        out.writeBytes(patched)
-                        out
-                    } catch (e: Exception) {
-                        null
-                    }
-                }
-                if (result != null) {
-                    apkFile = result
-                    _state.value = UpdateState.ReadyToInstall
-                    return
-                }
-                // Patch failed — fall through to full APK download.
-            } catch (e: Exception) {
-                // Fall through to full APK download.
-            }
-        }
 
         val apk = File(dir, "update.apk")
         try {

@@ -22,14 +22,32 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DashboardCustomize
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.ScreenLockPortrait
+import androidx.compose.material.icons.rounded.SettingsApplications
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Start
+import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.*
@@ -57,8 +75,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.collegemanager.app.R
 import com.collegemanager.app.settings.AppSettings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.collegemanager.app.ui.AppViewModel
 import androidx.compose.animation.AnimatedVisibility
 import com.collegemanager.app.ui.components.AppCard
@@ -128,11 +148,16 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
     fun dirSize(f: java.io.File): Long =
         if (f.isDirectory) f.listFiles()?.sumOf { dirSize(it) } ?: 0L else f.length()
 
-    val storageInfo = remember(storageTick) {
-        val dbFile = context.getDatabasePath("college_manager.db")
-        val dbSize = if (dbFile.exists()) dbFile.length() else 0L
-        val cacheSize = dirSize(context.cacheDir)
-        "DB: ${fmtBytes(dbSize)} • Cache: ${fmtBytes(cacheSize)}"
+    // Computed off the main thread — walking cacheDir synchronously during
+    // composition caused jank when the section expanded.
+    var storageInfo by remember { mutableStateOf("…") }
+    LaunchedEffect(storageTick) {
+        storageInfo = withContext(Dispatchers.IO) {
+            val dbFile = context.getDatabasePath("college_manager.db")
+            val dbSize = if (dbFile.exists()) dbFile.length() else 0L
+            val cacheSize = dirSize(context.cacheDir)
+            "DB: ${fmtBytes(dbSize)} • Cache: ${fmtBytes(cacheSize)}"
+        }
     }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
@@ -694,308 +719,262 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 )
             }
 
-            // Collapsible "Other" section.
-            var isOtherExpanded by remember { mutableStateOf(false) }
-            SettingsSection("Other") {
-                AppCard {
-                    ListItem(
-                        modifier = Modifier.clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            isOtherExpanded = !isOtherExpanded
-                        },
-                        headlineContent = { Text("Other") },
-                        trailingContent = {
-                            Icon(
-                                if (isOtherExpanded) Icons.Default.ExpandLess
-                                else Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    )
-                    androidx.compose.animation.AnimatedVisibility(visible = isOtherExpanded) {
-                        Column {
-                            @Composable
-                            fun subHeader(t: String) {
-                                Text(
-                                    t,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
-                                )
+            // Behavior & Preferences
+            SettingsSection("Behavior & Preferences") {
+                SettingsActionRow(
+                    icon = Icons.Rounded.Start,
+                    iconTint = Color(0xFF2563EB),
+                    title = "Default Startup Tab",
+                    subtitle = startupTab.replaceFirstChar { it.uppercase() },
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showStartupTabDialog = true
+                    }
+                )
+                SettingsDivider()
+                SettingsSwitchRow(
+                    title = "24-hour time",
+                    subtitle = "Off = 12-hour (9:00 AM) • On = 24-hour (09:00)",
+                    checked = timeFormat24h,
+                    onCheckedChange = { AppSettings.setTimeFormat24h(it) },
+                    icon = Icons.Rounded.Schedule,
+                    iconTint = Color(0xFF7C3AED)
+                )
+                SettingsDivider()
+                SettingsSwitchRow(
+                    title = "Week starts on Sunday",
+                    subtitle = "Off = Monday-first week strip",
+                    checked = firstDayOfWeek == 7,
+                    onCheckedChange = { AppSettings.setFirstDayOfWeek(if (it) 7 else 1) },
+                    icon = Icons.Rounded.DateRange,
+                    iconTint = Color(0xFF059669)
+                )
+                SettingsDivider()
+                SettingsSwitchRow(
+                    title = "Festival greetings",
+                    subtitle = "Holiday greetings on the Schedule header",
+                    checked = festivalGreetings,
+                    onCheckedChange = { AppSettings.setFestivalGreetings(it) },
+                    icon = Icons.Rounded.CardGiftcard,
+                    iconTint = Color(0xFFE11D48)
+                )
+                SettingsDivider()
+                SettingsSwitchRow(
+                    title = "Confirm before deleting",
+                    subtitle = "Ask before removing subjects, classes & attendance",
+                    checked = confirmBeforeDelete,
+                    onCheckedChange = { AppSettings.setConfirmBeforeDelete(it) },
+                    icon = Icons.Rounded.DeleteOutline,
+                    iconTint = Color(0xFFD97706)
+                )
+                SettingsDivider()
+                SettingsSwitchRow(
+                    title = "Keep screen on",
+                    subtitle = "Prevent sleep while the app is open",
+                    checked = keepScreenOn,
+                    onCheckedChange = { AppSettings.setKeepScreenOn(it) },
+                    icon = Icons.Rounded.ScreenLockPortrait,
+                    iconTint = Color(0xFF0891B2)
+                )
+            }
+
+            // Data & Backup
+            SettingsSection("Data & Backup") {
+                SettingsActionRow(
+                    icon = Icons.Rounded.Backup,
+                    iconTint = Color(0xFF2563EB),
+                    title = "Export Full Backup (JSON)",
+                    subtitle = "Subjects, timetable, attendance, marks & semesters",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val ts = java.text.SimpleDateFormat(
+                            "yyyyMMdd", java.util.Locale.US
+                        ).format(java.util.Date())
+                        exportJsonLauncher.launch("college_tracker_backup_$ts.json")
+                    }
+                )
+                SettingsDivider()
+                SettingsActionRow(
+                    icon = Icons.Rounded.Restore,
+                    iconTint = Color(0xFF059669),
+                    title = "Import / Restore Backup",
+                    subtitle = "Restore from a previously exported JSON file",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                    }
+                )
+                SettingsDivider()
+                SettingsActionRow(
+                    icon = Icons.Rounded.TableChart,
+                    iconTint = Color(0xFF7C3AED),
+                    title = "Export Attendance (CSV)",
+                    subtitle = "Per-subject attended/total and percentage",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val ts = java.text.SimpleDateFormat(
+                            "yyyyMMdd", java.util.Locale.US
+                        ).format(java.util.Date())
+                        exportCsvLauncher.launch("college_tracker_attendance_$ts.csv")
+                    }
+                )
+                SettingsDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .background(Color(0xFF64748B).copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.DeleteSweep, contentDescription = null,
+                            tint = Color(0xFF64748B), modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Storage Usage",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            storageInfo,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = {
+                        scope.launch {
+                            val freed = withContext(Dispatchers.IO) {
+                                val before = dirSize(context.cacheDir)
+                                context.cacheDir.deleteRecursively()
+                                context.cacheDir.mkdirs()
+                                before - dirSize(context.cacheDir)
                             }
+                            storageTick++
+                            android.widget.Toast.makeText(
+                                context,
+                                "Cache cleared (${fmtBytes(freed.coerceAtLeast(0))})",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }) { Text("Clear Cache") }
+                }
+            }
 
-                            // ---------- Behavior & Preferences ----------
-                            subHeader("BEHAVIOR & PREFERENCES")
-                            ListItem(
-                                modifier = Modifier.clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    showStartupTabDialog = true
-                                },
-                                headlineContent = { Text("Default Startup Tab") },
-                                supportingContent = {
-                                    Text(
-                                        startupTab.replaceFirstChar { it.uppercase() },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                },
-                                trailingContent = {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            )
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            SettingsSwitchRow(
-                                title = "24-hour time",
-                                subtitle = "Off = 12-hour (9:00 AM), On = 24-hour (09:00)",
-                                checked = timeFormat24h,
-                                onCheckedChange = { AppSettings.setTimeFormat24h(it) }
-                            )
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            SettingsSwitchRow(
-                                title = "Week starts on Sunday",
-                                subtitle = "Off = Monday-first week strip",
-                                checked = firstDayOfWeek == 7,
-                                onCheckedChange = { AppSettings.setFirstDayOfWeek(if (it) 7 else 1) }
-                            )
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            SettingsSwitchRow(
-                                title = "Festival greetings",
-                                subtitle = "Holiday greetings on the Schedule header",
-                                checked = festivalGreetings,
-                                onCheckedChange = { AppSettings.setFestivalGreetings(it) }
-                            )
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            SettingsSwitchRow(
-                                title = "Confirm before deleting",
-                                subtitle = "Ask before removing subjects, classes & attendance",
-                                checked = confirmBeforeDelete,
-                                onCheckedChange = { AppSettings.setConfirmBeforeDelete(it) }
-                            )
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            SettingsSwitchRow(
-                                title = "Keep screen on",
-                                subtitle = "Prevent sleep while the app is open",
-                                checked = keepScreenOn,
-                                onCheckedChange = { AppSettings.setKeepScreenOn(it) }
-                            )
-
-                            // ---------- Data, Backup & Storage ----------
-                            subHeader("DATA, BACKUP & STORAGE")
-                            ListItem(
-                                modifier = Modifier.clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val ts = java.text.SimpleDateFormat(
-                                        "yyyyMMdd", java.util.Locale.US
-                                    ).format(java.util.Date())
-                                    exportJsonLauncher.launch("college_tracker_backup_$ts.json")
-                                },
-                                headlineContent = { Text("Export Full Backup (JSON)") },
-                                supportingContent = {
-                                    Text(
-                                        "Subjects, timetable, attendance, marks & semesters",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            )
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            ListItem(
-                                modifier = Modifier.clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
-                                },
-                                headlineContent = { Text("Import / Restore Backup") },
-                                supportingContent = {
-                                    Text(
-                                        "Restore from a previously exported JSON file",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            )
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            ListItem(
-                                modifier = Modifier.clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val ts = java.text.SimpleDateFormat(
-                                        "yyyyMMdd", java.util.Locale.US
-                                    ).format(java.util.Date())
-                                    exportCsvLauncher.launch("college_tracker_attendance_$ts.csv")
-                                },
-                                headlineContent = { Text("Export Attendance (CSV)") },
-                                supportingContent = {
-                                    Text(
-                                        "Per-subject attended/total and percentage",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            )
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            ListItem(
-                                headlineContent = { Text("Storage Usage") },
-                                supportingContent = {
-                                    Text(
-                                        storageInfo,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                },
-                                trailingContent = {
-                                    TextButton(onClick = {
-                                        val before = dirSize(context.cacheDir)
-                                        context.cacheDir.deleteRecursively()
-                                        context.cacheDir.mkdirs()
-                                        val freed = before - dirSize(context.cacheDir)
-                                        storageTick++
-                                        android.widget.Toast.makeText(
-                                            context,
-                                            "Cache cleared (${fmtBytes(freed.coerceAtLeast(0))})",
-                                            android.widget.Toast.LENGTH_SHORT
-                                        ).show()
-                                    }) { Text("Clear Cache") }
-                                }
-                            )
-
-                            // ---------- Quick Shortcuts & Sharing ----------
-                            subHeader("QUICK SHORTCUTS & SHARING")
-                            ListItem(
-                                modifier = Modifier.clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(
-                                            android.content.Intent.EXTRA_TEXT,
-                                            "Check out College Tracker — smart timetable, " +
-                                                "attendance & CGPA tracker for students.\n" +
-                                                "https://github.com/aman-dev103/College-Tracker/releases/latest"
-                                        )
-                                    }
-                                    context.startActivity(
-                                        android.content.Intent.createChooser(send, "Share app")
-                                    )
-                                },
-                                headlineContent = { Text("Share App") },
-                                supportingContent = {
-                                    Text(
-                                        "Invite friends via the share sheet",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            )
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            ListItem(
-                                modifier = Modifier.clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            android.net.Uri.parse("package:${context.packageName}")
-                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                },
-                                headlineContent = { Text("System App Info") },
-                                supportingContent = {
-                                    Text(
-                                        "Storage, permissions & notifications",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            )
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            ListItem(
-                                modifier = Modifier.clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    showLicensesDialog = true
-                                },
-                                headlineContent = { Text("Open-Source Licenses") },
-                                supportingContent = {
-                                    Text(
-                                        "Libraries & credits",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            )
-
-                            // ---------- Danger Zone ----------
-                            subHeader("DANGER ZONE")
-                            ListItem(
-                                modifier = Modifier.clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    showResetDialog = true
-                                },
-                                headlineContent = {
-                                    Text(
-                                        "Reset Settings to Default",
-                                        color = MaterialTheme.colorScheme.error
-                                    )
-                                },
-                                supportingContent = {
-                                    Text(
-                                        "Preferences only — keeps all your data",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            )
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            ListItem(
-                                modifier = Modifier.clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    showWipeDialog = true
-                                },
-                                headlineContent = {
-                                    Text(
-                                        "Wipe All Data",
-                                        color = MaterialTheme.colorScheme.error,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                },
-                                supportingContent = {
-                                    Text(
-                                        "Deletes every subject, class, attendance & mark",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            )
-
-                            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                            ListItem(
-                                headlineContent = { Text("About") },
-                                supportingContent = {
-                                    Text(
-                                        "College Tracker — schedule, attendance, marks & CGPA predictor",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            )
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            ListItem(
-                                headlineContent = { Text("Version") },
-                                supportingContent = {
-                                    Text(
-                                        try {
-                                            context.packageManager
-                                                .getPackageInfo(context.packageName, 0)
-                                                .versionName ?: "1.0"
-                                        } catch (e: Exception) { "1.0" },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+            // Other — shortcuts, licenses, danger zone
+            SettingsSection("Other") {
+                SettingsActionRow(
+                    icon = Icons.Rounded.Share,
+                    iconTint = Color(0xFF2563EB),
+                    title = "Share App",
+                    subtitle = "Invite friends via the share sheet",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(
+                                android.content.Intent.EXTRA_TEXT,
+                                "Check out College Tracker — smart timetable, " +
+                                    "attendance & CGPA tracker for students.\n" +
+                                    "https://github.com/aman-dev103/College-Tracker/releases/latest"
                             )
                         }
+                        context.startActivity(
+                            android.content.Intent.createChooser(send, "Share app")
+                        )
+                    }
+                )
+                SettingsDivider()
+                SettingsActionRow(
+                    icon = Icons.Rounded.SettingsApplications,
+                    iconTint = Color(0xFF64748B),
+                    title = "System App Info",
+                    subtitle = "Storage, permissions & notifications",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        context.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:${context.packageName}")
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                )
+                SettingsDivider()
+                SettingsActionRow(
+                    icon = Icons.Rounded.Gavel,
+                    iconTint = Color(0xFF7C3AED),
+                    title = "Open-Source Licenses",
+                    subtitle = "Libraries & credits",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showLicensesDialog = true
+                    }
+                )
+                SettingsDivider()
+                SettingsActionRow(
+                    icon = Icons.Rounded.RestartAlt,
+                    iconTint = MaterialTheme.colorScheme.error,
+                    title = "Reset Settings to Default",
+                    subtitle = "Preferences only — keeps all your data",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showResetDialog = true
+                    },
+                    titleColor = MaterialTheme.colorScheme.error
+                )
+                SettingsDivider()
+                SettingsActionRow(
+                    icon = Icons.Rounded.DeleteForever,
+                    iconTint = MaterialTheme.colorScheme.error,
+                    title = "Wipe All Data",
+                    subtitle = "Deletes every subject, class, attendance & mark",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showWipeDialog = true
+                    },
+                    titleColor = MaterialTheme.colorScheme.error,
+                    titleBold = true
+                )
+                SettingsDivider()
+                SettingsActionRow(
+                    icon = Icons.Rounded.Info,
+                    iconTint = Color(0xFF64748B),
+                    title = "About",
+                    subtitle = "College Tracker — schedule, attendance, marks & CGPA predictor",
+                    onClick = null
+                )
+                SettingsDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Spacer(Modifier.size(34.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Version",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            try {
+                                context.packageManager
+                                    .getPackageInfo(context.packageName, 0)
+                                    .versionName ?: "1.0"
+                            } catch (e: Exception) { "1.0" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -1508,6 +1487,9 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
         "Permissions" -> Icons.Rounded.VerifiedUser to Color(0xFFFF6D00)
         "Haptics & Feedback" -> Icons.Rounded.Vibration to Color(0xFFFF2EC4)
         "Performance" -> Icons.Rounded.Bolt to Color(0xFF00E5FF)
+        "Behavior & Preferences" -> Icons.Rounded.Tune to Color(0xFF2563EB)
+        "Data & Backup" -> Icons.Rounded.CloudUpload to Color(0xFF059669)
+        "Other" -> Icons.Rounded.MoreHoriz to Color(0xFF64748B)
         else -> Icons.Rounded.Info to Color(0xFF8A2387)
     }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -1603,15 +1585,95 @@ private fun fmtBytes(bytes: Long): String = when {
     else -> "%.2f GB".format(bytes / (1024f * 1024f * 1024f))
 }
 
+/** Modern action row: tinted leading icon, title + subtitle, trailing chevron. */
+@Composable
+private fun SettingsActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    onClick: (() -> Unit)?,
+    titleColor: Color = Color.Unspecified,
+    titleBold: Boolean = false
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(34.dp)
+                .background(iconTint.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon, contentDescription = null,
+                tint = iconTint, modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (titleBold) FontWeight.Bold else FontWeight.SemiBold,
+                color = titleColor
+            )
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (onClick != null) {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** Hairline divider between grouped settings rows. */
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        Modifier.padding(horizontal = 16.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    )
+}
+
 /** M3 settings row: headline + supporting text + a Switch with a check thumb icon. */
 @Composable
 private fun SettingsSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    iconTint: Color = MaterialTheme.colorScheme.primary
 ) {
     ListItem(
+        leadingContent = icon?.let { ic ->
+            {
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .background(iconTint.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        ic, contentDescription = null,
+                        tint = iconTint, modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        },
         headlineContent = { Text(title) },
         supportingContent = {
             Text(

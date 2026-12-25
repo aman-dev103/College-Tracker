@@ -240,16 +240,13 @@ fun AboutScreen(onBack: () -> Unit) {
                     when (val s = updateState) {
                         is AppUpdater.UpdateState.Available -> {
                             // Version & size pill
-                            val sizeLabel = formatBytes(
-                                if (s.isDelta) s.patchSizeBytes else s.sizeBytes
-                            )
+                            val sizeLabel = formatBytes(s.sizeBytes)
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
                                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                             ) {
                                 Text(
-                                    "v${s.version} • $sizeLabel " +
-                                        if (s.isDelta) "(Incremental)" else "(Full)",
+                                    "v${s.version} • $sizeLabel",
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
@@ -314,20 +311,6 @@ fun AboutScreen(onBack: () -> Unit) {
                                 color = if (cyber) Color(0xFF38BDF8)
                                 else MaterialTheme.colorScheme.primary
                             )
-                        }
-                        AppUpdater.UpdateState.Patching -> {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    "Applying patch...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
                         }
                         AppUpdater.UpdateState.ReadyToInstall -> {
                             Text(
