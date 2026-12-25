@@ -168,7 +168,7 @@ fun AboutScreen(onBack: () -> Unit) {
                             .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sbaman"))
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/aman-dev103"))
                                 )
                             }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -182,7 +182,7 @@ fun AboutScreen(onBack: () -> Unit) {
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            "github.com/sbaman",
+                            "github.com/aman-dev103",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
