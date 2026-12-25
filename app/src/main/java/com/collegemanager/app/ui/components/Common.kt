@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -45,16 +46,7 @@ import kotlin.math.roundToInt
 import com.collegemanager.app.ui.theme.CyberBorderBrush
 import com.collegemanager.app.ui.theme.LocalCyber
 import com.collegemanager.app.ui.theme.LocalMotion
-import com.collegemanager.app.ui.theme.LocalTerminalMode
 import com.collegemanager.app.ui.theme.LocalVibrantPop
-
-/** Shared "live terminal log" line shown in the terminal-mode top bar. */
-object TerminalBus {
-    val command = kotlinx.coroutines.flow.MutableStateFlow("ls ~/")
-}
-
-/** Optional terminal-mode tab row rendered under the command header in ScreenScaffold. */
-val LocalTerminalNav = compositionLocalOf<(@Composable () -> Unit)?> { null }
 
 /** Opens the About screen — provided by the nav host, consumed by the menu. */
 val LocalOpenAbout = compositionLocalOf<(() -> Unit)?> { null }
@@ -89,16 +81,14 @@ fun AppCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val vibrant = LocalVibrantPop.current
-    val terminal = LocalTerminalMode.current
     val cyber = LocalCyber.current
     val contentSizeSpec = LocalMotion.current.contentSize
     val border = when {
-        terminal -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
         cyber -> BorderStroke(1.dp, Color.Transparent) // gradient border via Modifier.border
         vibrant -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
         else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
     }
-    val shape = if (terminal) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else CardShape
+    val shape = CardShape
     val longPressModifier = if (onLongClick != null) {
         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
         Modifier.pointerInput(Unit) {
@@ -197,60 +187,30 @@ fun ScreenScaffold(
     floatingActionButton: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit
 ) {
-    val terminal = LocalTerminalMode.current
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         // Screens handle their own top inset via the header's statusBarsPadding —
         // zeroing content insets prevents the double status-bar gap.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            if (terminal) {
-                // CRT-style prompt bar: > command_ with a blinking cursor,
-                // plus a terminal multiplexer tab row underneath.
-                Surface(color = MaterialTheme.colorScheme.surface) {
-                    Column {
-                        Row(
-                            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (overflowActions.isNotEmpty()) {
-                                ProfileSheetMenu(overflowActions)
-                            }
-                            val terminalCmd by TerminalBus.command.collectAsState()
-                            TypewriterText(
-                                "> $terminalCmd",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            BlinkingCursor()
-                            Spacer(Modifier.weight(1f))
-                        }
-                        LocalTerminalNav.current?.invoke()
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                        )
-                    }
-                }
-            } else {
-                // Compact custom header: only clears the status bar, no TopAppBar gap.
-                Surface(color = MaterialTheme.colorScheme.surface) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .height(64.dp)
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (overflowActions.isNotEmpty()) {
-                            ProfileSheetMenu(overflowActions)
-                        }
+            // Compact custom header: only clears the status bar, no TopAppBar gap.
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .height(64.dp)
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (overflowActions.isNotEmpty()) {
+                        ProfileSheetMenu(overflowActions)
                     }
                 }
             }
@@ -778,28 +738,6 @@ fun EmptyState(
     subtitle: String,
     modifier: Modifier = Modifier
 ) {
-    if (LocalTerminalMode.current) {
-        Column(
-            modifier = modifier.fillMaxSize().padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(
-                "> NO_DATA_FOUND_",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(8.dp))
-            BlinkingCursor()
-        }
-        return
-    }
     Column(
         modifier = modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -822,68 +760,24 @@ fun EmptyState(
     }
 }
 
-// ---------- Terminal-mode widgets ----------
-
-/** Blinking block cursor — fades in/out every ~500ms like a CRT terminal. */
+/**
+ * Crisp switch colors for every theme. OFF state gets a white thumb on a
+ * defined grey track (light mode) or a muted dark track (dark/cyber) so the
+ * thumb stays clearly visible in both positions.
+ */
 @Composable
-fun BlinkingCursor(
-    modifier: Modifier = Modifier,
-    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary
-) {
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "cursor")
-    val alpha by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(500),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-        ),
-        label = "cursorAlpha"
-    )
-    Text("█", color = color.copy(alpha = alpha), modifier = modifier)
-}
-
-/** Types text out character-by-character, ~18ms per char — instant CRT feel. */
-@Composable
-fun TypewriterText(
-    text: String,
-    modifier: Modifier = Modifier,
-    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyMedium,
-    color: androidx.compose.ui.graphics.Color = Color.Unspecified
-) {
-    var visible by remember(text) { mutableIntStateOf(0) }
-    LaunchedEffect(text) {
-        visible = 0
-        while (visible < text.length) {
-            kotlinx.coroutines.delay(18)
-            visible++
-        }
-    }
-    Text(text.take(visible), modifier = modifier, style = style, color = color)
-}
-
-/** ASCII progress bar: [██████░░░░] 60% */
-@Composable
-fun AsciiProgress(
-    progress: Float,
-    modifier: Modifier = Modifier,
-    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary
-) {
-    val clamped = progress.coerceIn(0f, 1f)
-    val filled = (clamped * 10f).roundToInt()
-    val bar = "█".repeat(filled) + "░".repeat(10 - filled)
-    Text(
-        "[$bar] ${(clamped * 100).toInt()}%",
-        modifier = modifier,
-        style = MaterialTheme.typography.bodySmall,
-        color = color,
-        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+fun appSwitchColors(): androidx.compose.material3.SwitchColors {
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    return SwitchDefaults.colors(
+        uncheckedThumbColor = if (isLight) Color.White else Color(0xFF8E918F),
+        uncheckedTrackColor = if (isLight) Color(0xFFDADCE0) else Color(0xFF3A3D42),
+        uncheckedBorderColor = if (isLight) Color(0xFFBDC1C6) else Color(0xFF5A5E66)
     )
 }
 
 /**
- * Drop-in replacement for LinearProgressIndicator:
- * renders an ASCII bar in terminal mode, the standard M3 indicator otherwise.
+ * Drop-in replacement for LinearProgressIndicator kept for call-site
+ * compatibility across screens.
  */
 @Composable
 fun ThemedProgress(
@@ -892,16 +786,12 @@ fun ThemedProgress(
     color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
     trackColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceVariant
 ) {
-    if (LocalTerminalMode.current) {
-        AsciiProgress(progress = progress(), modifier = modifier, color = color)
-    } else {
-        LinearProgressIndicator(
-            progress = progress,
-            color = color,
-            trackColor = trackColor,
-            modifier = modifier
-        )
-    }
+    LinearProgressIndicator(
+        progress = progress,
+        color = color,
+        trackColor = trackColor,
+        modifier = modifier
+    )
 }
 
 /** Long-press customization panel: accent color, underline, font style. */
@@ -974,7 +864,11 @@ fun CustomizationSheet(
             ListItem(
                 headlineContent = { Text("Underline") },
                 trailingContent = {
-                    Switch(checked = underline, onCheckedChange = { underline = it })
+                    Switch(
+                        checked = underline,
+                        onCheckedChange = { underline = it },
+                        colors = appSwitchColors()
+                    )
                 },
                 modifier = Modifier.padding(horizontal = 8.dp)
             )
@@ -1036,7 +930,11 @@ fun CustomizationSheet(
                     FontChip("Default", selected = fontName.isEmpty(),
                         family = null) { fontName = "" }
                 }
-                items(GOOGLE_FONT_NAMES.size) { i ->
+                items(
+                    GOOGLE_FONT_NAMES.size,
+                    key = { "gfont_${GOOGLE_FONT_NAMES[it]}" },
+                    contentType = { "font_chip" }
+                ) { i ->
                     val name = GOOGLE_FONT_NAMES[i]
                     FontChip(name, selected = fontName == name,
                         family = googleFontFamily(name)) { fontName = name }

@@ -330,7 +330,11 @@ private fun SemesterWheel(selected: Int, onSelect: (Int) -> Unit) {
             flingBehavior = androidx.compose.foundation.gestures.snapping
                 .rememberSnapFlingBehavior(listState)
         ) {
-            items(8) { idx ->
+            items(
+                8,
+                key = { "sem_${it + 1}" },
+                contentType = { "semester_wheel" }
+            ) { idx ->
                 val sem = idx + 1
                 val isSel = sem == selected
                 Box(

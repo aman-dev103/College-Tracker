@@ -629,7 +629,11 @@ private fun AttendanceHeatmap(attendance: List<com.collegemanager.app.data.Atten
                 androidx.compose.foundation.lazy.LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    items(weeks.size) { w ->
+                    items(
+                        weeks.size,
+                        key = { "week_$it" },
+                        contentType = { "heatmap_week" }
+                    ) { w ->
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             weeks[w].forEach { cell ->
                                 val color = when {

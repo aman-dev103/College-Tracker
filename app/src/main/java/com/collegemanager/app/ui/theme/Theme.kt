@@ -2,13 +2,9 @@ package com.collegemanager.app.ui.theme
 
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -25,18 +21,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntOffset
@@ -49,9 +39,6 @@ import kotlin.math.roundToInt
 
 /** True when the user picked "Vibrant Pop" styling (heavy accent borders/ripples). */
 val LocalVibrantPop = compositionLocalOf { false }
-
-/** True when "Advanced Terminal Mode" is active — swaps cards/nav/progress for CRT aesthetics. */
-val LocalTerminalMode = compositionLocalOf { false }
 
 /**
  * Animation specs for the whole app. When "120fps Smooth Mode" is on these are
@@ -141,70 +128,6 @@ private fun cyberScheme(): ColorScheme = darkColorScheme(
     inverseSurface = Color(0xFFE6E9F0),
     inverseOnSurface = Color.Black,
     inversePrimary = CyberMagenta
-)
-
-// ---------- Terminal (modern developer) palette ----------
-
-private val TerminalAccentCyan = Color(0xFF38BDF8)
-private val TerminalAccentEmerald = Color(0xFF34D399)
-private val TerminalAccentViolet = Color(0xFFA78BFA)
-private val TerminalAccentAmber = Color(0xFFFBBF24)
-private val TerminalBg = Color(0xFF0A0E14)
-private val TerminalCard = Color(0xFF11161F)
-private val TerminalBorder = Color(0xFF1F2937)
-private val TerminalText = Color(0xFFE6EDF3)
-private val TerminalTextDim = Color(0xFF8B949E)
-
-private fun terminalScheme(accent: Color): ColorScheme {
-    val a = accent
-    return darkColorScheme(
-    primary = a,
-    onPrimary = TerminalBg,
-    primaryContainer = a.copy(alpha = 0.15f),
-    onPrimaryContainer = a,
-    secondary = TerminalAccentEmerald,
-    onSecondary = TerminalBg,
-    secondaryContainer = TerminalAccentEmerald.copy(alpha = 0.12f),
-    onSecondaryContainer = TerminalAccentEmerald,
-    tertiary = TerminalAccentAmber,
-    onTertiary = TerminalBg,
-    tertiaryContainer = TerminalAccentAmber.copy(alpha = 0.12f),
-    onTertiaryContainer = TerminalAccentAmber,
-    background = TerminalBg,
-    onBackground = TerminalText,
-    surface = TerminalCard,
-    onSurface = TerminalText,
-    surfaceVariant = TerminalCard,
-    onSurfaceVariant = TerminalTextDim,
-    outline = TerminalBorder,
-    outlineVariant = TerminalBorder,
-    error = Color(0xFFF87171),
-    onError = TerminalBg,
-    errorContainer = Color(0xFF3A1414),
-    onErrorContainer = Color(0xFFFCA5A5),
-    surfaceTint = a,
-    inverseSurface = TerminalText,
-    inverseOnSurface = TerminalBg,
-    inversePrimary = TerminalBg
-)
-}
-
-private val TerminalTypography = androidx.compose.material3.Typography(
-    displayLarge = TextStyle(fontFamily = FontFamily.Monospace),
-    displayMedium = TextStyle(fontFamily = FontFamily.Monospace),
-    displaySmall = TextStyle(fontFamily = FontFamily.Monospace),
-    headlineLarge = TextStyle(fontFamily = FontFamily.Monospace),
-    headlineMedium = TextStyle(fontFamily = FontFamily.Monospace),
-    headlineSmall = TextStyle(fontFamily = FontFamily.Monospace),
-    titleLarge = TextStyle(fontFamily = FontFamily.Monospace),
-    titleMedium = TextStyle(fontFamily = FontFamily.Monospace),
-    titleSmall = TextStyle(fontFamily = FontFamily.Monospace),
-    bodyLarge = TextStyle(fontFamily = FontFamily.Monospace),
-    bodyMedium = TextStyle(fontFamily = FontFamily.Monospace),
-    bodySmall = TextStyle(fontFamily = FontFamily.Monospace),
-    labelLarge = TextStyle(fontFamily = FontFamily.Monospace),
-    labelMedium = TextStyle(fontFamily = FontFamily.Monospace),
-    labelSmall = TextStyle(fontFamily = FontFamily.Monospace)
 )
 
 // ---------- Strict Light / AMOLED Dark schemes ----------
@@ -402,7 +325,6 @@ fun CollegeManagerTheme(
     accentArgb: Int = AppSettings.ACCENT_DYNAMIC,
     vibrantPop: Boolean = true,
     smoothAnimations: Boolean = false,
-    terminalMode: Boolean = false,
     cyberMode: Boolean = false,
     content: @Composable () -> Unit
 ) {
@@ -419,42 +341,6 @@ fun CollegeManagerTheme(
         label = "accentSeed"
     )
 
-    // Terminal mode bypasses the whole Material palette — neon phosphor on black,
-    // slowly blending through random terminal colors every 30s.
-    // (Animatable drives a 0→1 blend factor; colors are lerped manually since
-    //  Compose has no built-in Color vector converter in this version.)
-    val terminalPalette = remember {
-        listOf(
-            TerminalAccentCyan, TerminalAccentEmerald,
-            TerminalAccentViolet, TerminalAccentAmber
-        )
-    }
-    val terminalBlend = remember { Animatable(1f, Float.VectorConverter) }
-    var terminalFrom by remember { mutableStateOf(TerminalAccentCyan) }
-    var terminalTo by remember { mutableStateOf(TerminalAccentCyan) }
-    LaunchedEffect(terminalMode) {
-        if (!terminalMode) return@LaunchedEffect
-        while (true) {
-            terminalFrom = terminalTo
-            terminalTo = terminalPalette.random()
-            terminalBlend.snapTo(0f)
-            terminalBlend.animateTo(
-                1f,
-                animationSpec = tween(durationMillis = 120000, easing = LinearEasing)
-            )
-        }
-    }
-    // Quantize the blend into ~40 steps per cycle. The Animatable still ticks every
-    // frame, but derivedStateOf only emits when the bucket changes — so the theme
-    // recomposes ~40 times per 2 minutes instead of every frame. Visually identical
-    // for a 2-minute drift, and it eliminates the 120fps recomposition storm.
-    val quantizedBlend by remember {
-        derivedStateOf {
-            (terminalBlend.value * 40f).toInt().coerceIn(0, 40) / 40f
-        }
-    }
-    val terminalAccent = lerp(terminalFrom, terminalTo, quantizedBlend)
-
     // Status/nav bar icon contrast: dark icons on light theme, light on dark.
     val view = androidx.compose.ui.platform.LocalView.current
     if (!view.isInEditMode) {
@@ -468,9 +354,7 @@ fun CollegeManagerTheme(
         }
     }
 
-    val colorScheme = if (terminalMode) {
-        terminalScheme(terminalAccent)
-    } else if (cyberMode) {
+    val colorScheme = if (cyberMode) {
         cyberScheme()
     } else if (amoledBlack && darkTheme) {
         AMOLEDDarkScheme
@@ -499,17 +383,8 @@ fun CollegeManagerTheme(
     }
     val indication = ripple(bounded = true, color = rippleColor)
 
-    val motion = remember(smoothAnimations, terminalMode) {
-        if (terminalMode) {
-            // Terminal UI uses instant transitions — no easing, no springs.
-            MotionSpecs(
-                itemFade = snap(),
-                itemPlacement = snap(),
-                contentSize = snap(),
-                navFade = snap(),
-                navSlide = snap()
-            )
-        } else if (smoothAnimations) {
+    val motion = remember(smoothAnimations) {
+        if (smoothAnimations) {
             MotionSpecs(
                 itemFade = spring(
                     dampingRatio = Spring.DampingRatioLowBouncy,
@@ -547,32 +422,22 @@ fun CollegeManagerTheme(
     // Light mode: kill Material tonal-elevation color overlays so white
     // surfaces stay crisp instead of picking up muddy tint.
     val defaultElevation = androidx.compose.material3.LocalAbsoluteTonalElevation.current
-    val flatLight = !darkTheme && !terminalMode && !cyberMode
+    val flatLight = !darkTheme && !cyberMode
 
     CompositionLocalProvider(
         LocalIndication provides indication,
         androidx.compose.material3.LocalAbsoluteTonalElevation provides
             if (flatLight) 0.dp else defaultElevation,
         androidx.compose.ui.platform.LocalHapticFeedback provides remember { AppHaptics(context) },
-        LocalCyber provides (cyberMode && !terminalMode),
-        LocalVibrantPop provides (vibrantPop && !terminalMode),
-        LocalMotion provides motion,
-        LocalTerminalMode provides terminalMode
+        LocalCyber provides cyberMode,
+        LocalVibrantPop provides vibrantPop,
+        LocalMotion provides motion
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = when {
-                terminalMode -> TerminalTypography
-                appFontName.isNotEmpty() -> appTypography(appFontName)
-                else -> androidx.compose.material3.Typography()
-            },
-            shapes = if (terminalMode) androidx.compose.material3.Shapes(
-                extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-                small = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-                medium = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-                large = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-                extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)
-            ) else androidx.compose.material3.Shapes(),
+            typography = if (appFontName.isNotEmpty()) appTypography(appFontName)
+            else androidx.compose.material3.Typography(),
+            shapes = androidx.compose.material3.Shapes(),
             content = content
         )
     }

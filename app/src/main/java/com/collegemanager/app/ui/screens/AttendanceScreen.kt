@@ -31,16 +31,20 @@ fun AttendanceScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val attendance by vm.attendance.collectAsState()
     val today = LocalDate.now().toString()
 
-    val todayAttendance = attendance.filter { it.date == today }
-        .associate { it.subjectId to it.status }
+    val todayAttendance = remember(attendance, today) {
+        attendance.filter { it.date == today }
+            .associate { it.subjectId to it.status }
+    }
     val todayDow = LocalDate.now().dayOfWeek.value
     val haptics = LocalHapticFeedback.current
     // Pending only: classes without an attendance record for today disappear
     // the moment Present/Absent is written — from the app OR a notification.
-    val todaysClasses = schedules
-        .filter { it.dayOfWeek == todayDow }
-        .filter { todayAttendance[it.subjectId] == null }
-        .sortedBy { it.startMinutes }
+    val todaysClasses = remember(schedules, todayAttendance, todayDow) {
+        schedules
+            .filter { it.dayOfWeek == todayDow }
+            .filter { todayAttendance[it.subjectId] == null }
+            .sortedBy { it.startMinutes }
+    }
 
     ScreenScaffold(
         title = "Attendance",

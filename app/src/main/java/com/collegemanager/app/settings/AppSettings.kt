@@ -78,7 +78,6 @@ object AppSettings {
 
     private val KEY_BIOMETRIC = booleanPreferencesKey("biometric_lock")
     private val KEY_MARKS_STRUCTURE = intPreferencesKey("marks_structure")
-    private val KEY_TERMINAL = booleanPreferencesKey("terminal_mode")
     private val KEY_FINAL_MAX = intPreferencesKey("predictor_final_max")
     private val KEY_TARGET1 = floatPreferencesKey("predictor_target1_pct")
     private val KEY_TARGET2 = floatPreferencesKey("predictor_target2_pct")
@@ -135,9 +134,6 @@ object AppSettings {
 
     private val _marksStructure = kotlinx.coroutines.flow.MutableStateFlow(MARKS_DETAILED)
     val marksStructure: StateFlow<Int> = _marksStructure
-
-    private val _terminalMode = kotlinx.coroutines.flow.MutableStateFlow(false)
-    val terminalMode: StateFlow<Boolean> = _terminalMode
 
     private val _predictorFinalMax = kotlinx.coroutines.flow.MutableStateFlow(60)
     val predictorFinalMax: StateFlow<Int> = _predictorFinalMax
@@ -213,11 +209,6 @@ object AppSettings {
             store.data.map { it[KEY_MARKS_STRUCTURE] ?: MARKS_DETAILED }
                 .stateIn(scope, SharingStarted.Eagerly, MARKS_DETAILED)
                 .collect { _marksStructure.value = it }
-        }
-        scope.launch {
-            store.data.map { it[KEY_TERMINAL] ?: false }
-                .stateIn(scope, SharingStarted.Eagerly, false)
-                .collect { _terminalMode.value = it }
         }
         scope.launch {
             store.data.map { it[KEY_FINAL_MAX] ?: 60 }
@@ -389,11 +380,6 @@ object AppSettings {
         scope.launch { store.edit { it[KEY_MARKS_STRUCTURE] = structure } }
     }
 
-    fun setTerminalMode(enabled: Boolean) {
-        _terminalMode.value = enabled
-        scope.launch { store.edit { it[KEY_TERMINAL] = enabled } }
-    }
-
     fun setPredictorFinalMax(max: Int) {
         _predictorFinalMax.value = max
         scope.launch { store.edit { it[KEY_FINAL_MAX] = max } }
@@ -523,7 +509,6 @@ object AppSettings {
         _autoMute.value = false
         _biometricLock.value = false
         _marksStructure.value = MARKS_DETAILED
-        _terminalMode.value = false
         _predictorFinalMax.value = 60
         _predictorTarget1.value = 90f
         _predictorTarget2.value = 80f

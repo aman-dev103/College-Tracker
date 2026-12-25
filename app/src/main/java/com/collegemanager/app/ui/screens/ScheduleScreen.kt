@@ -49,7 +49,6 @@ import com.collegemanager.app.ui.components.ItemOverflowMenu
 import com.collegemanager.app.ui.components.OverflowAction
 import com.collegemanager.app.ui.components.ScreenScaffold
 import com.collegemanager.app.ui.theme.LocalCyber
-import com.collegemanager.app.ui.theme.LocalTerminalMode
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -111,6 +110,14 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val selectedDate = weekMonday.plusDays((selectedDay - 1).toLong())
     val selectedDateStr = selectedDate.toString()
     val isHoliday = selectedDateStr in holidayDates
+    // Hoisted out of the LazyColumn content lambda — recomputed only when the
+    // underlying data or selected day changes, not on every recomposition.
+    val dayClasses = remember(schedules, selectedDay) {
+        schedules.filter { it.dayOfWeek == selectedDay }.sortedBy { it.startMinutes }
+    }
+    val dayExtras = remember(extraClasses, selectedDateStr) {
+        extraClasses.filter { it.date == selectedDateStr }.sortedBy { it.startMinutes }
+    }
 
     var showExtraSheet by remember { mutableStateOf(false) }
     var showExamSheet by remember { mutableStateOf(false) }
@@ -125,39 +132,17 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
         title = "Schedule",
         overflowActions = listOf(OverflowAction("Settings", onOpenSettings)),
         floatingActionButton = {
-            val terminal = LocalTerminalMode.current
             Box {
-                if (terminal) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.clickable {
-                            com.collegemanager.app.ui.components.TerminalBus.command.value =
-                                "> ./create_entry"
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            fabMenu = true
-                        }
-                    ) {
-                        Text(
-                            "> CREATE_",
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                } else {
-                    FloatingActionButton(
-                        onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        fabMenu = true
-                    },
-                        modifier = if (LocalCyber.current) Modifier.shadow(
-                            elevation = 12.dp, spotColor = Color.Cyan
-                        ) else Modifier
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "Add")
-                    }
+                FloatingActionButton(
+                    onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    fabMenu = true
+                },
+                    modifier = if (LocalCyber.current) Modifier.shadow(
+                        elevation = 12.dp, spotColor = Color.Cyan
+                    ) else Modifier
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Add")
                 }
                 com.collegemanager.app.ui.components.ThemedDropdownMenu(expanded = fabMenu, onDismissRequest = { fabMenu = false }) {
                     DropdownMenuItem(
@@ -456,10 +441,6 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                             )
                         }
                     }
-                    val dayClasses = schedules.filter { it.dayOfWeek == selectedDay }
-                        .sortedBy { it.startMinutes }
-                    val dayExtras = extraClasses.filter { it.date == selectedDateStr }
-                        .sortedBy { it.startMinutes }
                     if (dayClasses.isEmpty() && dayExtras.isEmpty()) {
                         item {
                             Text(
@@ -1339,11 +1320,15 @@ fun TimetableQrSheet(vm: AppViewModel, onDismiss: () -> Unit) {
         }
     }
 
+    // Direct StartActivityForResult + CaptureActivity avoids ScanContract's
+    // legacy request-code path ("Can only use lower 16 bits for requestCode").
     val scanLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        com.journeyapps.barcodescanner.ScanContract()
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { result ->
         try {
-            val text = result?.contents
+            val parsed = com.google.zxing.integration.android.IntentIntegrator
+                .parseActivityResult(result.resultCode, result.data)
+            val text = parsed?.contents
             if (text == null) {
                 scanFailed = true
             } else {
@@ -1361,16 +1346,21 @@ fun TimetableQrSheet(vm: AppViewModel, onDismiss: () -> Unit) {
 
     fun launchScanner() {
         try {
-            scanLauncher.launch(
-                com.journeyapps.barcodescanner.ScanOptions()
-                    .apply {
-                        setDesiredBarcodeFormats(
-                            com.journeyapps.barcodescanner.ScanOptions.QR_CODE
-                        )
-                        setPrompt("Scan timetable QR")
-                        setBeepEnabled(false)
-                    }
-            )
+            val intent = android.content.Intent(
+                context, com.journeyapps.barcodescanner.CaptureActivity::class.java
+            ).apply {
+                putExtra(
+                    com.google.zxing.client.android.Intents.Scan.FORMATS, "QR_CODE"
+                )
+                putExtra(
+                    com.google.zxing.client.android.Intents.Scan.PROMPT_MESSAGE,
+                    "Scan timetable QR"
+                )
+                putExtra(
+                    com.google.zxing.client.android.Intents.Scan.BEEP_ENABLED, false
+                )
+            }
+            scanLauncher.launch(intent)
         } catch (e: Exception) {
             android.widget.Toast.makeText(
                 context, "Scanner unavailable: ${e.message ?: e.javaClass.simpleName}",
@@ -1380,15 +1370,56 @@ fun TimetableQrSheet(vm: AppViewModel, onDismiss: () -> Unit) {
     }
 
     // Runtime CAMERA permission gate — request before opening the scanner.
+    var cameraDeniedOnce by remember { mutableStateOf(false) }
+    var showCameraSettings by remember { mutableStateOf(false) }
     val cameraPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) launchScanner()
-        else android.widget.Toast.makeText(
-            context,
-            "Camera permission is needed to scan QR codes",
-            android.widget.Toast.LENGTH_LONG
-        ).show()
+        if (granted) {
+            launchScanner()
+        } else {
+            val activity = context as? android.app.Activity
+            val canAskAgain = activity
+                ?.shouldShowRequestPermissionRationale(
+                    android.Manifest.permission.CAMERA
+                ) == true
+            if (cameraDeniedOnce && !canAskAgain) {
+                showCameraSettings = true
+            } else {
+                cameraDeniedOnce = true
+                android.widget.Toast.makeText(
+                    context,
+                    "Camera permission is needed to scan QR codes",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    if (showCameraSettings) {
+        AlertDialog(
+            onDismissRequest = { showCameraSettings = false },
+            title = { Text("Camera permission needed") },
+            text = {
+                Text("Camera access was denied. Enable it in App Info to scan timetable QR codes.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCameraSettings = false
+                    try {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:${context.packageName}")
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (e: Exception) { }
+                }) { Text("Open App Info") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCameraSettings = false }) { Text("Cancel") }
+            }
+        )
     }
 
     fun onScanClick() {

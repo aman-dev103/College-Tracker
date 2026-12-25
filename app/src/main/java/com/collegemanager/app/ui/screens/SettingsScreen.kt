@@ -22,11 +22,13 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DashboardCustomize
+import androidx.compose.material.icons.rounded.DoNotDisturb
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
@@ -97,7 +100,6 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
     val autoMute by AppSettings.autoMute.collectAsState()
     val biometricLock by AppSettings.biometricLock.collectAsState()
     val marksStructure by AppSettings.marksStructure.collectAsState()
-    val terminalMode by AppSettings.terminalMode.collectAsState()
     val appFont by AppSettings.appFont.collectAsState()
     val predictorFinalMax by AppSettings.predictorFinalMax.collectAsState()
     val predictorTarget1 by AppSettings.predictorTarget1.collectAsState()
@@ -131,6 +133,19 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 )
             } catch (e: Exception) { }
         }
+    }
+    var cameraAsked by remember { mutableStateOf(false) }
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { permTick++ }
+    // Re-read live permission state whenever the user returns from system settings.
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) permTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -350,16 +365,6 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         )
                     }
                 )
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                SettingsSwitchRow(
-                    title = "Advanced Terminal Mode",
-                    subtitle = "Modern monospace developer interface",
-                    checked = terminalMode,
-                    onCheckedChange = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        AppSettings.setTerminalMode(it)
-                    }
-                )
             }
 
 
@@ -521,43 +526,61 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
             }
 
             SettingsSection("Permissions") {
+                val cameraGranted = permTick.let {
+                    ContextCompat.checkSelfPermission(
+                        context, android.Manifest.permission.CAMERA
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                }
+                PermissionStatusRow(
+                    icon = Icons.Rounded.QrCodeScanner,
+                    iconTint = Color(0xFF7C4DFF),
+                    title = "Camera",
+                    subtitle = "Scan timetable QR codes",
+                    granted = cameraGranted,
+                    actionLabel = if (cameraGranted) null else "Grant"
+                ) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (!cameraGranted) {
+                        val act = context as? android.app.Activity
+                        // rationale=false before the first ask AND after "don't ask
+                        // again" — the asked-once flag distinguishes them.
+                        val permanentlyDenied = cameraAsked && act != null &&
+                            !act.shouldShowRequestPermissionRationale(
+                                android.Manifest.permission.CAMERA
+                            )
+                        if (permanentlyDenied) openAppInfo(context) else {
+                            cameraAsked = true
+                            cameraPermissionLauncher.launch(
+                                android.Manifest.permission.CAMERA
+                            )
+                        }
+                    }
+                }
+                SettingsDivider()
                 val notifGranted = permTick.let {
                     android.os.Build.VERSION.SDK_INT < 33 ||
                         ContextCompat.checkSelfPermission(
                             context, android.Manifest.permission.POST_NOTIFICATIONS
                         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
                 }
-                PermissionRow(
+                PermissionStatusRow(
+                    icon = Icons.Rounded.Notifications,
+                    iconTint = Color(0xFFFF7E5F),
                     title = "Notifications",
-                    subtitle = if (notifGranted) "Granted" else "Required for class reminders",
-                    granted = notifGranted
+                    subtitle = "Class reminders & attendance alerts",
+                    granted = notifGranted,
+                    actionLabel = if (notifGranted) null else "Grant"
                 ) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    if (!notifGranted) {
-                        // Bypass the system permission dialog entirely — deep-link
-                        // straight to this app's notification settings page.
-                        try {
-                            context.startActivity(
-                                android.content.Intent(
-                                    android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
-                                ).putExtra(
-                                    android.provider.Settings.EXTRA_APP_PACKAGE,
-                                    context.packageName
-                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        } catch (e: android.content.ActivityNotFoundException) {
-                            try {
-                                context.startActivity(
-                                    android.content.Intent(
-                                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        android.net.Uri.parse("package:${context.packageName}")
-                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            } catch (e2: Exception) { }
-                        } catch (e: Exception) { }
+                    if (!notifGranted && android.os.Build.VERSION.SDK_INT >= 33) {
+                        notifPermissionLauncher.launch(
+                            android.Manifest.permission.POST_NOTIFICATIONS
+                        )
+                    } else if (!notifGranted) {
+                        openAppNotificationSettings(context)
                     }
                 }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                SettingsDivider()
                 val exactGranted = permTick.let {
                     try {
                         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
@@ -568,10 +591,13 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         }
                     } catch (e: Throwable) { true }
                 }
-                PermissionRow(
+                PermissionStatusRow(
+                    icon = Icons.Rounded.Schedule,
+                    iconTint = Color(0xFF00C9FF),
                     title = "Exact alarms",
-                    subtitle = if (exactGranted) "Granted" else "Needed for on-time reminders",
-                    granted = exactGranted
+                    subtitle = "On-time class notifications",
+                    granted = exactGranted,
+                    actionLabel = if (exactGranted) null else "Enable"
                 ) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     if (!exactGranted) {
@@ -585,17 +611,47 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         } catch (e: Exception) { }
                     }
                 }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                SettingsDivider()
+                val batteryGranted = permTick.let {
+                    try {
+                        val pm = context.getSystemService(android.os.PowerManager::class.java)
+                        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+                    } catch (e: Exception) { false }
+                }
+                PermissionStatusRow(
+                    icon = Icons.Rounded.BatteryChargingFull,
+                    iconTint = Color(0xFF66BB6A),
+                    title = "Battery optimization",
+                    subtitle = "Unrestricted background for reminders",
+                    granted = batteryGranted,
+                    actionLabel = if (batteryGranted) null else "Enable"
+                ) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (!batteryGranted) {
+                        try {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings
+                                        .ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (e: Exception) { openAppInfo(context) }
+                    }
+                }
+                SettingsDivider()
                 val dndGranted = permTick.let {
                     try {
                         val nm = context.getSystemService(android.app.NotificationManager::class.java)
                         nm?.isNotificationPolicyAccessGranted() == true
                     } catch (e: Exception) { false }
                 }
-                PermissionRow(
+                PermissionStatusRow(
+                    icon = Icons.Rounded.DoNotDisturb,
+                    iconTint = Color(0xFFE91E63),
                     title = "Do Not Disturb access",
-                    subtitle = if (dndGranted) "Granted" else "Needed for auto-mute during class",
-                    granted = dndGranted
+                    subtitle = "Auto-mute alerts during class",
+                    granted = dndGranted,
+                    actionLabel = if (dndGranted) null else "Enable"
                 ) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     if (!dndGranted) {
@@ -1174,7 +1230,11 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 androidx.compose.foundation.lazy.LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(fontChoices.size) { i ->
+                    items(
+                        fontChoices.size,
+                        key = { "font_${fontChoices[it]}" },
+                        contentType = { "font_chip" }
+                    ) { i ->
                         val name = fontChoices[i]
                         val selected = appFont == name
                         Box(
@@ -1322,7 +1382,11 @@ private fun PresetGrid(
                 onClick = { onSelect(AppSettings.ACCENT_DYNAMIC) }
             )
         }
-        items(AppSettings.ACCENT_PRESETS) { preset ->
+        items(
+            AppSettings.ACCENT_PRESETS,
+            key = { "accent_${it.argb}" },
+            contentType = { "accent_swatch" }
+        ) { preset ->
             Swatch(
                 color = Color(preset.argb),
                 selected = !isDynamic && preset.argb == currentArgb,
@@ -1547,33 +1611,95 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
     }
 }
 
-/** Clickable permission status row: shows Granted/Required + arrow. */
+private fun openAppInfo(context: android.content.Context) {
+    try {
+        context.startActivity(
+            android.content.Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:${context.packageName}")
+            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (e: Exception) { }
+}
+
+private fun openAppNotificationSettings(context: android.content.Context) {
+    try {
+        context.startActivity(
+            android.content.Intent(
+                android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
+            ).putExtra(
+                android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName
+            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (e: Exception) {
+        openAppInfo(context)
+    }
+}
+
+/** Permission row with a live Granted/Denied badge and an Enable/Grant action. */
 @Composable
-private fun PermissionRow(
+private fun PermissionStatusRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
     title: String,
     subtitle: String,
     granted: Boolean,
+    actionLabel: String?,
     onClick: () -> Unit
 ) {
-    ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
-        headlineContent = { Text(title) },
-        supportingContent = {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(34.dp)
+                .background(iconTint.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon, contentDescription = null,
+                tint = iconTint, modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold)
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (granted) SafeGreen
-                else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        trailingContent = {
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-    )
+        // Live status badge.
+        val badgeColor = if (granted) SafeGreen else Color(0xFFF59E0B)
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .background(badgeColor.copy(alpha = 0.14f))
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Text(
+                if (granted) "Granted" else "Denied",
+                style = MaterialTheme.typography.labelSmall,
+                color = badgeColor,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (actionLabel != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                actionLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
 }
 
 private val SafeGreen = androidx.compose.ui.graphics.Color(0xFF2E7D32)
@@ -1686,6 +1812,7 @@ private fun SettingsSwitchRow(
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
+                colors = com.collegemanager.app.ui.components.appSwitchColors(),
                 thumbContent = {
                     if (checked) {
                         Icon(

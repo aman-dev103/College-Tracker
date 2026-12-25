@@ -33,9 +33,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material.icons.Icons
@@ -51,6 +54,8 @@ import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.CompositionLocalProvider
@@ -89,14 +94,11 @@ import com.collegemanager.app.ui.screens.SettingsScreen
 import com.collegemanager.app.ui.screens.StatsScreen
 import com.collegemanager.app.ui.components.LocalOpenAbout
 import com.collegemanager.app.ui.components.LocalOpenHelp
-import com.collegemanager.app.ui.components.LocalTerminalNav
-import com.collegemanager.app.ui.components.TerminalBus
 import com.collegemanager.app.ui.theme.CollegeManagerTheme
 import com.collegemanager.app.ui.theme.LocalMotion
 import com.collegemanager.app.ui.theme.CyberBackdrop
 import com.collegemanager.app.ui.theme.CyberBorderBrush
 import com.collegemanager.app.ui.theme.LocalCyber
-import com.collegemanager.app.ui.theme.LocalTerminalMode
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,7 +125,6 @@ class MainActivity : FragmentActivity() {
             val vibrantPop by AppSettings.vibrantPop.collectAsState()
             val smooth120 by AppSettings.smooth120.collectAsState()
             val biometricLock by AppSettings.biometricLock.collectAsState()
-            val terminalMode by AppSettings.terminalMode.collectAsState()
             val appFont by AppSettings.appFont.collectAsState()
             val darkTheme = when (themeMode) {
                 AppSettings.THEME_LIGHT -> false
@@ -141,8 +142,7 @@ class MainActivity : FragmentActivity() {
                 accentArgb = accentArgb,
                 appFontName = appFont,
                 vibrantPop = vibrantPop,
-                smoothAnimations = smooth120,
-                terminalMode = terminalMode
+                smoothAnimations = smooth120
             ) {
                 val biometricEnabled = biometricLock
                 var unlocked by remember { mutableStateOf(false) }
@@ -264,11 +264,14 @@ fun AppNav(vm: AppViewModel) {
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
 
-    // First-launch permission setup: runtime notification permission, then a
-    // one-time setup dialog for exact alarms + battery optimization.
+    // First-launch permission setup: a one-time bottom sheet requesting the
+    // essential runtime permissions (notifications + camera), followed by the
+    // exact-alarm / battery-optimization setup dialog. Never shown again once
+    // promptedPermissions is set.
     val context = LocalContext.current
     val promptedPerms by AppSettings.promptedPermissions.collectAsState()
     var showPermSetup by remember { mutableStateOf(false) }
+    var showPermSheet by remember { mutableStateOf(false) }
 
     fun missingBackgroundPerms(): Boolean {
         val am = context.getSystemService(Activity.ALARM_SERVICE) as? AlarmManager
@@ -279,27 +282,59 @@ fun AppNav(vm: AppViewModel) {
         return exactMissing || batteryMissing
     }
 
-    val notifPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) {
+    fun notifGranted(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+
+    fun cameraGranted(): Boolean =
+        ContextCompat.checkSelfPermission(
+            context, Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+
+    fun finalizeFirstLaunch() {
         if (missingBackgroundPerms()) showPermSetup = true
         else AppSettings.setPromptedPermissions(true)
     }
 
+    val cameraPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { finalizeFirstLaunch() }
+
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        if (cameraGranted()) finalizeFirstLaunch()
+        else cameraPermLauncher.launch(Manifest.permission.CAMERA)
+    }
+
     LaunchedEffect(promptedPerms) {
-        if (promptedPerms) return@LaunchedEffect
-        vm.refreshReminders()
-        val notifGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(
-                context, Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        if (!notifGranted) {
-            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else if (missingBackgroundPerms()) {
-            showPermSetup = true
-        } else {
-            AppSettings.setPromptedPermissions(true)
+        if (!promptedPerms) {
+            vm.refreshReminders()
+            showPermSheet = true
         }
+    }
+
+    fun onPermContinue() {
+        showPermSheet = false
+        when {
+            !notifGranted() -> notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            !cameraGranted() -> cameraPermLauncher.launch(Manifest.permission.CAMERA)
+            else -> finalizeFirstLaunch()
+        }
+    }
+
+    if (showPermSheet) {
+        InitialPermissionsSheet(
+            notifGranted = notifGranted(),
+            cameraGranted = cameraGranted(),
+            onContinue = { onPermContinue() },
+            onSkip = {
+                showPermSheet = false
+                AppSettings.setPromptedPermissions(true)
+            }
+        )
     }
 
     if (showPermSetup) {
@@ -429,12 +464,10 @@ fun AppNav(vm: AppViewModel) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             // Bottom bar only on the 5 top-level tabs — hidden (animated) on
-            // Settings/About/Help and any other sub-screen. Terminal mode has
-            // no bottom bar at all (top tab row instead).
+            // Settings/About/Help and any other sub-screen.
             val topLevelRoutes = tabs.map { it.route }
             AnimatedVisibility(
-                visible = !LocalTerminalMode.current &&
-                    currentRoute in topLevelRoutes,
+                visible = currentRoute in topLevelRoutes,
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut()
             ) {
@@ -523,13 +556,7 @@ fun AppNav(vm: AppViewModel) {
         }
     ) { padding ->
         val motion = LocalMotion.current
-        val terminal = LocalTerminalMode.current
         CompositionLocalProvider(
-            LocalTerminalNav provides {
-                if (terminal) {
-                    TerminalTabBar(tabs, currentRoute, navController)
-                }
-            },
             LocalOpenAbout provides {
                 navController.navigate("about") { launchSingleTop = true }
             },
@@ -541,13 +568,7 @@ fun AppNav(vm: AppViewModel) {
             NavHost(
             navController = navController,
             startDestination = startRoute,
-            modifier = Modifier
-                .padding(padding)
-                .then(
-                    if (terminal) {
-                        Modifier.windowInsetsPadding(WindowInsets.navigationBars)
-                    } else Modifier
-                ),
+            modifier = Modifier.padding(padding),
             enterTransition = { fadeIn(animationSpec = motion.navFade) },
             exitTransition = { fadeOut(animationSpec = motion.navFade) },
             popEnterTransition = { fadeIn(animationSpec = motion.navFade) },
@@ -574,49 +595,99 @@ fun AppNav(vm: AppViewModel) {
     }
 }
 
-/** Terminal-mode tab bar: a horizontally scrollable multiplexer-style tab row. */
+/** First-launch permission sheet: notifications + camera, one line each. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TerminalTabBar(
-    tabs: List<Tab>,
-    currentRoute: String?,
-    navController: androidx.navigation.NavHostController
+private fun InitialPermissionsSheet(
+    notifGranted: Boolean,
+    cameraGranted: Boolean,
+    onContinue: () -> Unit,
+    onSkip: () -> Unit
 ) {
-    val haptics = LocalHapticFeedback.current
-    ScrollableTabRow(
-        selectedTabIndex = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0),
-        containerColor = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.primary,
-        edgePadding = 8.dp,
-        indicator = {},
-        divider = {}
+    val rows = listOf(
+        Triple(
+            Icons.Rounded.Notifications,
+            "Notifications",
+            "Class reminders & attendance alerts"
+        ) to notifGranted,
+        Triple(
+            Icons.Rounded.QrCodeScanner,
+            "Camera",
+            "Scan timetable QR codes"
+        ) to cameraGranted
+    )
+    ModalBottomSheet(
+        onDismissRequest = onSkip,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
-        tabs.forEachIndexed { index, tab ->
-            Tab(
-                selected = currentRoute == tab.route,
-                onClick = {
-                    TerminalBus.command.value = "cd ~/${tab.route}"
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    navController.navigate(tab.route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        launchSingleTop = true
-                        restoreState = true
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                "Enable key permissions",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "Recommended for reminders and QR timetable sharing. You can change these anytime in Settings.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            rows.forEach { (row, granted) ->
+                val (icon, title, reason) = row
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        icon, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold)
+                        Text(reason, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                },
-                text = {
                     Text(
-                        "[${index + 1}:${tab.label.take(5).uppercase()}]",
-                        maxLines = 1,
-                        softWrap = false,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        if (granted) "On" else "Off",
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (currentRoute == tab.route) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (granted) Color(0xFF2E7D32)
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-            )
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onSkip,
+                    modifier = Modifier.weight(1f).height(50.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text("Skip for now") }
+                Button(
+                    onClick = onContinue,
+                    modifier = Modifier.weight(1f).height(50.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text("Continue") }
+            }
         }
     }
 }
