@@ -88,6 +88,12 @@ object AppSettings {
     private val KEY_APP_FONT = stringPreferencesKey("app_font")
     private val KEY_CURRENT_SEMESTER = intPreferencesKey("current_semester")
     private val KEY_PROMPTED_PERMS = booleanPreferencesKey("has_prompted_permissions")
+    private val KEY_STARTUP_TAB = stringPreferencesKey("startup_tab")
+    private val KEY_TIME_24H = booleanPreferencesKey("time_format_24h")
+    private val KEY_FIRST_DAY = intPreferencesKey("first_day_of_week")
+    private val KEY_FESTIVAL = booleanPreferencesKey("festival_greetings")
+    private val KEY_CONFIRM_DELETE = booleanPreferencesKey("confirm_before_delete")
+    private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
 
     /** Per-item visual customization persisted as a JSON map in DataStore. */
     data class ItemStyle(
@@ -271,6 +277,36 @@ object AppSettings {
                 .stateIn(scope, SharingStarted.Eagerly, false)
                 .collect { _promptedPermissions.value = it }
         }
+        scope.launch {
+            store.data.map { it[KEY_STARTUP_TAB] ?: "schedule" }
+                .stateIn(scope, SharingStarted.Eagerly, "schedule")
+                .collect { _startupTab.value = it }
+        }
+        scope.launch {
+            store.data.map { it[KEY_TIME_24H] ?: false }
+                .stateIn(scope, SharingStarted.Eagerly, false)
+                .collect { _timeFormat24h.value = it }
+        }
+        scope.launch {
+            store.data.map { it[KEY_FIRST_DAY] ?: 1 }
+                .stateIn(scope, SharingStarted.Eagerly, 1)
+                .collect { _firstDayOfWeek.value = if (it == 7) 7 else 1 }
+        }
+        scope.launch {
+            store.data.map { it[KEY_FESTIVAL] ?: true }
+                .stateIn(scope, SharingStarted.Eagerly, true)
+                .collect { _festivalGreetings.value = it }
+        }
+        scope.launch {
+            store.data.map { it[KEY_CONFIRM_DELETE] ?: true }
+                .stateIn(scope, SharingStarted.Eagerly, true)
+                .collect { _confirmBeforeDelete.value = it }
+        }
+        scope.launch {
+            store.data.map { it[KEY_KEEP_SCREEN_ON] ?: false }
+                .stateIn(scope, SharingStarted.Eagerly, false)
+                .collect { _keepScreenOn.value = it }
+        }
     }
 
     /** One-time migration from the previous SharedPreferences store. */
@@ -414,6 +450,24 @@ object AppSettings {
     private val _promptedPermissions = kotlinx.coroutines.flow.MutableStateFlow(false)
     val promptedPermissions: StateFlow<Boolean> = _promptedPermissions
 
+    private val _startupTab = kotlinx.coroutines.flow.MutableStateFlow("schedule")
+    val startupTab: StateFlow<String> = _startupTab
+
+    private val _timeFormat24h = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val timeFormat24h: StateFlow<Boolean> = _timeFormat24h
+
+    private val _firstDayOfWeek = kotlinx.coroutines.flow.MutableStateFlow(1)
+    val firstDayOfWeek: StateFlow<Int> = _firstDayOfWeek
+
+    private val _festivalGreetings = kotlinx.coroutines.flow.MutableStateFlow(true)
+    val festivalGreetings: StateFlow<Boolean> = _festivalGreetings
+
+    private val _confirmBeforeDelete = kotlinx.coroutines.flow.MutableStateFlow(true)
+    val confirmBeforeDelete: StateFlow<Boolean> = _confirmBeforeDelete
+
+    private val _keepScreenOn = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val keepScreenOn: StateFlow<Boolean> = _keepScreenOn
+
     fun setCurrentSemester(sem: Int) {
         _currentSemester.value = sem.coerceIn(1, 8)
         scope.launch { store.edit { it[KEY_CURRENT_SEMESTER] = _currentSemester.value } }
@@ -422,6 +476,69 @@ object AppSettings {
     fun setPromptedPermissions(done: Boolean) {
         _promptedPermissions.value = done
         scope.launch { store.edit { it[KEY_PROMPTED_PERMS] = done } }
+    }
+
+    fun setStartupTab(route: String) {
+        _startupTab.value = route
+        scope.launch { store.edit { it[KEY_STARTUP_TAB] = route } }
+    }
+
+    fun setTimeFormat24h(enabled: Boolean) {
+        _timeFormat24h.value = enabled
+        scope.launch { store.edit { it[KEY_TIME_24H] = enabled } }
+    }
+
+    fun setFirstDayOfWeek(dow: Int) {
+        _firstDayOfWeek.value = if (dow == 7) 7 else 1
+        scope.launch { store.edit { it[KEY_FIRST_DAY] = _firstDayOfWeek.value } }
+    }
+
+    fun setFestivalGreetings(enabled: Boolean) {
+        _festivalGreetings.value = enabled
+        scope.launch { store.edit { it[KEY_FESTIVAL] = enabled } }
+    }
+
+    fun setConfirmBeforeDelete(enabled: Boolean) {
+        _confirmBeforeDelete.value = enabled
+        scope.launch { store.edit { it[KEY_CONFIRM_DELETE] = enabled } }
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        _keepScreenOn.value = enabled
+        scope.launch { store.edit { it[KEY_KEEP_SCREEN_ON] = enabled } }
+    }
+
+    /** Wipes every preference back to factory defaults (data tables untouched). */
+    fun resetToDefaults() {
+        scope.launch {
+            store.edit { it.clear() }
+        }
+        _themeMode.value = THEME_SYSTEM
+        _accentArgb.value = ACCENT_DYNAMIC
+        _vibrantPop.value = false
+        _appIcon.value = ICON_DEFAULT
+        _notificationsEnabled.value = true
+        _targetCgpa.value = 8.0f
+        _smooth120.value = false
+        _autoMute.value = false
+        _biometricLock.value = false
+        _marksStructure.value = MARKS_DETAILED
+        _terminalMode.value = false
+        _predictorFinalMax.value = 60
+        _predictorTarget1.value = 90f
+        _predictorTarget2.value = 80f
+        _hapticsEnabled.value = true
+        _hapticsIntensity.value = 1
+        _itemStyles.value = emptyMap()
+        _appFont.value = ""
+        _currentSemester.value = 1
+        _promptedPermissions.value = false
+        _startupTab.value = "schedule"
+        _timeFormat24h.value = false
+        _firstDayOfWeek.value = 1
+        _festivalGreetings.value = true
+        _confirmBeforeDelete.value = true
+        _keepScreenOn.value = false
     }
 
 }

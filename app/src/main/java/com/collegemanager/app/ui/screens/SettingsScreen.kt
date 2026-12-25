@@ -82,6 +82,12 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
     val predictorFinalMax by AppSettings.predictorFinalMax.collectAsState()
     val predictorTarget1 by AppSettings.predictorTarget1.collectAsState()
     val predictorTarget2 by AppSettings.predictorTarget2.collectAsState()
+    val startupTab by AppSettings.startupTab.collectAsState()
+    val timeFormat24h by AppSettings.timeFormat24h.collectAsState()
+    val firstDayOfWeek by AppSettings.firstDayOfWeek.collectAsState()
+    val festivalGreetings by AppSettings.festivalGreetings.collectAsState()
+    val confirmBeforeDelete by AppSettings.confirmBeforeDelete.collectAsState()
+    val keepScreenOn by AppSettings.keepScreenOn.collectAsState()
     val hapticsEnabled by AppSettings.hapticsEnabled.collectAsState()
     val hapticsIntensity by AppSettings.hapticsIntensity.collectAsState()
     var showMarksStructureDialog by remember { mutableStateOf(false) }
@@ -107,6 +113,96 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
         }
     }
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
+    // ---- Backup / storage state ----
+    val allSubjects by vm.subjects.collectAsState()
+    val allAttendance by vm.attendance.collectAsState()
+    var pendingImportJson by remember { mutableStateOf<String?>(null) }
+    var showResetDialog by remember { mutableStateOf(false) }
+    var showWipeDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
+    var showStartupTabDialog by remember { mutableStateOf(false) }
+    var storageTick by remember { mutableIntStateOf(0) }
+
+    fun dirSize(f: java.io.File): Long =
+        if (f.isDirectory) f.listFiles()?.sumOf { dirSize(it) } ?: 0L else f.length()
+
+    val storageInfo = remember(storageTick) {
+        val dbFile = context.getDatabasePath("college_manager.db")
+        val dbSize = if (dbFile.exists()) dbFile.length() else 0L
+        val cacheSize = dirSize(context.cacheDir)
+        "DB: ${fmtBytes(dbSize)} • Cache: ${fmtBytes(cacheSize)}"
+    }
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        uri?.let {
+            scope.launch {
+                try {
+                    val json = vm.exportBackup()
+                    context.contentResolver.openOutputStream(it)?.use { w ->
+                        w.write(json.toByteArray())
+                    }
+                    android.widget.Toast.makeText(
+                        context, "Backup exported", android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(
+                        context, "Export failed: ${e.message}", android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let {
+            scope.launch {
+                try {
+                    val text = context.contentResolver.openInputStream(it)
+                        ?.bufferedReader()?.use { r -> r.readText() }
+                    if (text != null) pendingImportJson = text
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(
+                        context, "Couldn't read file", android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        uri?.let {
+            scope.launch {
+                try {
+                    val sb = StringBuilder("Subject,Attended,Total,Percentage\n")
+                    allSubjects.forEach { s ->
+                        val recs = allAttendance.filter { a -> a.subjectId == s.id }
+                        val att = recs.count { r -> r.status == "PRESENT" }
+                        val pct = if (recs.isEmpty()) 0.0
+                        else att * 100.0 / recs.size
+                        sb.append("\"${s.name.replace("\"", "\"\"")}\",$att,${recs.size},${"%.1f".format(pct)}\n")
+                    }
+                    context.contentResolver.openOutputStream(it)?.use { w ->
+                        w.write(sb.toString().toByteArray())
+                    }
+                    android.widget.Toast.makeText(
+                        context, "CSV exported", android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(
+                        context, "Export failed: ${e.message}", android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
 
     var showColorDialog by remember { mutableStateOf(false) }
     var showFontDialog by remember { mutableStateOf(false) }
@@ -619,7 +715,261 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     )
                     androidx.compose.animation.AnimatedVisibility(visible = isOtherExpanded) {
                         Column {
+                            @Composable
+                            fun subHeader(t: String) {
+                                Text(
+                                    t,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
+                                )
+                            }
+
+                            // ---------- Behavior & Preferences ----------
+                            subHeader("BEHAVIOR & PREFERENCES")
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showStartupTabDialog = true
+                                },
+                                headlineContent = { Text("Default Startup Tab") },
+                                supportingContent = {
+                                    Text(
+                                        startupTab.replaceFirstChar { it.uppercase() },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            )
                             HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            SettingsSwitchRow(
+                                title = "24-hour time",
+                                subtitle = "Off = 12-hour (9:00 AM), On = 24-hour (09:00)",
+                                checked = timeFormat24h,
+                                onCheckedChange = { AppSettings.setTimeFormat24h(it) }
+                            )
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            SettingsSwitchRow(
+                                title = "Week starts on Sunday",
+                                subtitle = "Off = Monday-first week strip",
+                                checked = firstDayOfWeek == 7,
+                                onCheckedChange = { AppSettings.setFirstDayOfWeek(if (it) 7 else 1) }
+                            )
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            SettingsSwitchRow(
+                                title = "Festival greetings",
+                                subtitle = "Holiday greetings on the Schedule header",
+                                checked = festivalGreetings,
+                                onCheckedChange = { AppSettings.setFestivalGreetings(it) }
+                            )
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            SettingsSwitchRow(
+                                title = "Confirm before deleting",
+                                subtitle = "Ask before removing subjects, classes & attendance",
+                                checked = confirmBeforeDelete,
+                                onCheckedChange = { AppSettings.setConfirmBeforeDelete(it) }
+                            )
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            SettingsSwitchRow(
+                                title = "Keep screen on",
+                                subtitle = "Prevent sleep while the app is open",
+                                checked = keepScreenOn,
+                                onCheckedChange = { AppSettings.setKeepScreenOn(it) }
+                            )
+
+                            // ---------- Data, Backup & Storage ----------
+                            subHeader("DATA, BACKUP & STORAGE")
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val ts = java.text.SimpleDateFormat(
+                                        "yyyyMMdd", java.util.Locale.US
+                                    ).format(java.util.Date())
+                                    exportJsonLauncher.launch("college_tracker_backup_$ts.json")
+                                },
+                                headlineContent = { Text("Export Full Backup (JSON)") },
+                                supportingContent = {
+                                    Text(
+                                        "Subjects, timetable, attendance, marks & semesters",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            )
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                                },
+                                headlineContent = { Text("Import / Restore Backup") },
+                                supportingContent = {
+                                    Text(
+                                        "Restore from a previously exported JSON file",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            )
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val ts = java.text.SimpleDateFormat(
+                                        "yyyyMMdd", java.util.Locale.US
+                                    ).format(java.util.Date())
+                                    exportCsvLauncher.launch("college_tracker_attendance_$ts.csv")
+                                },
+                                headlineContent = { Text("Export Attendance (CSV)") },
+                                supportingContent = {
+                                    Text(
+                                        "Per-subject attended/total and percentage",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            )
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            ListItem(
+                                headlineContent = { Text("Storage Usage") },
+                                supportingContent = {
+                                    Text(
+                                        storageInfo,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                trailingContent = {
+                                    TextButton(onClick = {
+                                        val before = dirSize(context.cacheDir)
+                                        context.cacheDir.deleteRecursively()
+                                        context.cacheDir.mkdirs()
+                                        val freed = before - dirSize(context.cacheDir)
+                                        storageTick++
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Cache cleared (${fmtBytes(freed.coerceAtLeast(0))})",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }) { Text("Clear Cache") }
+                                }
+                            )
+
+                            // ---------- Quick Shortcuts & Sharing ----------
+                            subHeader("QUICK SHORTCUTS & SHARING")
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(
+                                            android.content.Intent.EXTRA_TEXT,
+                                            "Check out College Tracker — smart timetable, " +
+                                                "attendance & CGPA tracker for students.\n" +
+                                                "https://github.com/aman-dev103/College-Tracker/releases/latest"
+                                        )
+                                    }
+                                    context.startActivity(
+                                        android.content.Intent.createChooser(send, "Share app")
+                                    )
+                                },
+                                headlineContent = { Text("Share App") },
+                                supportingContent = {
+                                    Text(
+                                        "Invite friends via the share sheet",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            )
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            android.net.Uri.parse("package:${context.packageName}")
+                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                },
+                                headlineContent = { Text("System App Info") },
+                                supportingContent = {
+                                    Text(
+                                        "Storage, permissions & notifications",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            )
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showLicensesDialog = true
+                                },
+                                headlineContent = { Text("Open-Source Licenses") },
+                                supportingContent = {
+                                    Text(
+                                        "Libraries & credits",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            )
+
+                            // ---------- Danger Zone ----------
+                            subHeader("DANGER ZONE")
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showResetDialog = true
+                                },
+                                headlineContent = {
+                                    Text(
+                                        "Reset Settings to Default",
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        "Preferences only — keeps all your data",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            )
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showWipeDialog = true
+                                },
+                                headlineContent = {
+                                    Text(
+                                        "Wipe All Data",
+                                        color = MaterialTheme.colorScheme.error,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        "Deletes every subject, class, attendance & mark",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            )
+
+                            HorizontalDivider(Modifier.padding(vertical = 8.dp))
                             ListItem(
                                 headlineContent = { Text("About") },
                                 supportingContent = {
@@ -650,6 +1000,143 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    // Startup-tab picker dialog
+    if (showStartupTabDialog) {
+        val routes = listOf(
+            "schedule" to "Schedule", "cgpa" to "CGPA", "stats" to "Stats",
+            "marks" to "Marks", "predictor" to "Predictor"
+        )
+        AlertDialog(
+            onDismissRequest = { showStartupTabDialog = false },
+            title = { Text("Default Startup Tab") },
+            text = {
+                Column {
+                    routes.forEach { (route, label) ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    AppSettings.setStartupTab(route)
+                                    showStartupTabDialog = false
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = startupTab == route, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showStartupTabDialog = false }) { Text("Done") }
+            }
+        )
+    }
+
+    // Import confirmation dialog
+    pendingImportJson?.let { json ->
+        AlertDialog(
+            onDismissRequest = { pendingImportJson = null },
+            title = { Text("Restore backup?") },
+            text = {
+                Text(
+                    "This will replace ALL current data (subjects, timetable, " +
+                        "attendance, marks & semesters) with the backup contents."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        try {
+                            vm.importBackup(json)
+                            android.widget.Toast.makeText(
+                                context, "Backup restored", android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        } catch (e: Exception) {
+                            android.widget.Toast.makeText(
+                                context, "Restore failed: ${e.message}",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                    pendingImportJson = null
+                }) { Text("Restore") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportJson = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            title = { Text("Reset settings?") },
+            text = { Text("All preferences return to defaults. Your subjects, timetable and attendance are NOT deleted.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    AppSettings.resetToDefaults()
+                    showResetDialog = false
+                }) { Text("Reset") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showWipeDialog) {
+        AlertDialog(
+            onDismissRequest = { showWipeDialog = false },
+            title = { Text("Wipe all data?") },
+            text = { Text("This permanently deletes every subject, class, attendance record, mark and semester. This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        vm.wipeAllData()
+                        android.widget.Toast.makeText(
+                            context, "All data wiped", android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    showWipeDialog = false
+                }) { Text("Wipe", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWipeDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showLicensesDialog) {
+        AlertDialog(
+            onDismissRequest = { showLicensesDialog = false },
+            title = { Text("Open-Source Licenses") },
+            text = {
+                Column {
+                    listOf(
+                        "Kotlin" to "JetBrains — https://kotlinlang.org",
+                        "Jetpack Compose" to "Google — https://developer.android.com/compose",
+                        "Room" to "Google — https://developer.android.com/training/data-storage/room",
+                        "Material 3" to "Google — https://m3.material.io",
+                        "Apache Commons Compress" to "Apache Software Foundation"
+                    ).forEach { (lib, credit) ->
+                        Text(
+                            "• $lib\n  $credit",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLicensesDialog = false }) { Text("Close") }
+            }
+        )
     }
 
     if (showMarksStructureDialog) {
@@ -1108,6 +1595,13 @@ private fun PermissionRow(
 }
 
 private val SafeGreen = androidx.compose.ui.graphics.Color(0xFF2E7D32)
+
+private fun fmtBytes(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024f)
+    bytes < 1024L * 1024 * 1024 -> "%.1f MB".format(bytes / (1024f * 1024f))
+    else -> "%.2f GB".format(bytes / (1024f * 1024f * 1024f))
+}
 
 /** M3 settings row: headline + supporting text + a Switch with a check thumb icon. */
 @Composable

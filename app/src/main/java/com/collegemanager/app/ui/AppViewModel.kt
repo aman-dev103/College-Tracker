@@ -135,4 +135,10 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
     fun refreshReminders() {
         viewModelScope.launch { repository.rescheduleReminders() }
     }
+
+    suspend fun exportBackup(): String = repository.exportBackup()
+
+    suspend fun importBackup(json: String) = repository.importBackup(json)
+
+    suspend fun wipeAllData() = repository.wipeAllData()
 }

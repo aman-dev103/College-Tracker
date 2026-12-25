@@ -57,6 +57,9 @@ object GreetingProvider {
         "2028-10-17" to "Happy Diwali"
     )
 
+    /** Time-of-day greeting only (no festival override). */
+    fun timeGreeting(): String = fallbackGreeting()
+
     fun greetingFor(date: LocalDate = LocalDate.now()): String {
         FIXED[Pair(date.monthValue, date.dayOfMonth)]?.let { return it }
         LUNAR[date.toString()]?.let { return it }

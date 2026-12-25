@@ -37,6 +37,9 @@ interface SemesterDao {
 
     @androidx.room.Upsert
     suspend fun upsert(record: SemesterRecord)
+
+    @Query("DELETE FROM semester_records")
+    suspend fun deleteAll()
 }
 
 @Dao

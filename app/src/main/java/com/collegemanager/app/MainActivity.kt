@@ -393,6 +393,25 @@ fun AppNav(vm: AppViewModel) {
     }
 
     val tabs = listOf(Tab.Schedule, Tab.CGPA, Tab.Stats, Tab.Marks, Tab.Predictor)
+
+    // Configurable startup tab (Settings → Other → Default Startup Tab).
+    val startupRoute by AppSettings.startupTab.collectAsState()
+    val validRoutes = tabs.map { it.route }.toSet()
+    val startRoute = startupRoute.takeIf { it in validRoutes } ?: Tab.Schedule.route
+
+    // Keep Screen On toggle (Settings → Other).
+    val keepScreenOn by AppSettings.keepScreenOn.collectAsState()
+    DisposableEffect(keepScreenOn) {
+        val act = activity as? Activity ?: return@DisposableEffect onDispose { }
+        if (keepScreenOn) {
+            act.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            act.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            act.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
     val haptics = LocalHapticFeedback.current
     val openSettings = {
         navController.navigate("settings") {
@@ -518,9 +537,10 @@ fun AppNav(vm: AppViewModel) {
                 navController.navigate("help") { launchSingleTop = true }
             }
         ) {
+            key(startRoute) {
             NavHost(
             navController = navController,
-            startDestination = Tab.Schedule.route,
+            startDestination = startRoute,
             modifier = Modifier
                 .padding(padding)
                 .then(
@@ -546,6 +566,7 @@ fun AppNav(vm: AppViewModel) {
             }
             composable("help") {
                 HelpFeedbackScreen(onBack = { navController.popBackStack() })
+            }
             }
             }
         }

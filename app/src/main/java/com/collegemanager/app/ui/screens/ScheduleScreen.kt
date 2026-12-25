@@ -54,7 +54,15 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-private fun fmt(min: Int) = "%d:%02d".format(min / 60, min % 60)
+private fun fmt(min: Int, h24: Boolean = false): String {
+    val h = min / 60
+    val m = min % 60
+    return if (h24) "%d:%02d".format(h, m)
+    else {
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        "%d:%02d %s".format(h12, m, if (h < 12) "AM" else "PM")
+    }
+}
 private fun dayName(dow: Int) =
     DayOfWeek.of(dow).getDisplayName(TextStyle.FULL, Locale.getDefault())
 
@@ -67,7 +75,18 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
 
     var fabMenu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
-    val greeting = com.collegemanager.app.domain.GreetingProvider.greetingFor()
+    val time24 by AppSettings.timeFormat24h.collectAsState()
+    val firstDay by AppSettings.firstDayOfWeek.collectAsState()
+    val festivalOn by AppSettings.festivalGreetings.collectAsState()
+    val confirmDelete by AppSettings.confirmBeforeDelete.collectAsState()
+    val greeting = if (festivalOn)
+        com.collegemanager.app.domain.GreetingProvider.greetingFor()
+    else com.collegemanager.app.domain.GreetingProvider.timeGreeting()
+    val dayOrder = if (firstDay == 7) listOf(7, 1, 2, 3, 4, 5, 6) else (1..7).toList()
+    var pendingDelete by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    fun requestDelete(label: String, action: () -> Unit) {
+        if (confirmDelete) pendingDelete = label to action else action()
+    }
     val todayLabel = LocalDate.now()
         .format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()))
     var editingSubject by remember { mutableStateOf<Subject?>(null) }
@@ -153,7 +172,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 4.dp)
             ) {
                 Row(Modifier.padding(4.dp)) {
-                    (1..7).forEach { dow ->
+                    dayOrder.forEach { dow ->
                         val isSel = selectedDay == dow
                         val dayScale by androidx.compose.animation.core.animateFloatAsState(
                             targetValue = if (isSel) 1.22f else 1f,
@@ -271,7 +290,9 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                             editingSubject = subject
                                             showSubjectDialog = true
                                         },
-                                        OverflowAction("Delete") { vm.deleteSubject(subject.id) }
+                                        OverflowAction("Delete") {
+                                            requestDelete("this subject") { vm.deleteSubject(subject.id) }
+                                        }
                                     )
                                 )
                             }
@@ -356,7 +377,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                             else androidx.compose.ui.text.style.TextDecoration.None
                                         )
                                         Text(
-                                            "${fmt(s.startMinutes)} – ${fmt(s.endMinutes)}",
+                                            "${fmt(s.startMinutes, time24)} – ${fmt(s.endMinutes, time24)}",
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -367,7 +388,9 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                                 editingClass = s
                                                 showClassDialog = true
                                             },
-                                            OverflowAction("Delete") { vm.deleteSchedule(s.id) }
+                                            OverflowAction("Delete") {
+                                                requestDelete("this class") { vm.deleteSchedule(s.id) }
+                                            }
                                         )
                                     )
                                 }
@@ -420,6 +443,25 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                 }
                 showClassDialog = false
                 editingClass = null
+            }
+        )
+    }
+
+    pendingDelete?.let { (label, action) ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Delete $label?") },
+            text = { Text("This action cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    action()
+                    pendingDelete = null
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
             }
         )
     }
