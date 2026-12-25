@@ -209,16 +209,24 @@ private val TerminalTypography = androidx.compose.material3.Typography(
 
 // ---------- Strict Light / AMOLED Dark schemes ----------
 
-/** Clean, simple light theme — pastel-friendly Material defaults. */
+/** Crisp YouTube-style light theme — pure white surfaces, neutral cool greys. */
 private val LightColorScheme = lightColorScheme(
-    background = Color(0xFFF8F9FA),
-    surface = Color.White,
-    surfaceVariant = Color(0xFFE9ECEF),
+    background = Color(0xFFFFFFFF),
+    surface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFFF2F2F2),
+    surfaceContainerLowest = Color(0xFFF8F9FA),
+    surfaceContainerLow = Color(0xFFF8F9FA),
+    surfaceContainer = Color(0xFFF2F2F2),
+    surfaceContainerHigh = Color(0xFFEDEDED),
+    surfaceContainerHighest = Color(0xFFE5E5E5),
     primary = Color(0xFF0056B3),
     onPrimary = Color.White,
-    secondary = Color(0xFF6C757D),
-    onSurface = Color(0xFF1A1A1A),
-    onBackground = Color(0xFF1A1A1A)
+    secondary = Color(0xFF606060),
+    onSurface = Color(0xFF0F0F0F),
+    onSurfaceVariant = Color(0xFF606060),
+    onBackground = Color(0xFF0F0F0F),
+    outline = Color(0xFFE5E5E5),
+    outlineVariant = Color(0xFFE5E5E5)
 )
 
 /** Pitch-black AMOLED with vibrant neon accents. */
@@ -536,8 +544,15 @@ fun CollegeManagerTheme(
         }
     }
 
+    // Light mode: kill Material tonal-elevation color overlays so white
+    // surfaces stay crisp instead of picking up muddy tint.
+    val defaultElevation = androidx.compose.material3.LocalAbsoluteTonalElevation.current
+    val flatLight = !darkTheme && !terminalMode && !cyberMode
+
     CompositionLocalProvider(
         LocalIndication provides indication,
+        androidx.compose.material3.LocalAbsoluteTonalElevation provides
+            if (flatLight) 0.dp else defaultElevation,
         androidx.compose.ui.platform.LocalHapticFeedback provides remember { AppHaptics(context) },
         LocalCyber provides (cyberMode && !terminalMode),
         LocalVibrantPop provides (vibrantPop && !terminalMode),

@@ -16,6 +16,7 @@ import com.collegemanager.app.ui.components.NumberWheel
 import com.collegemanager.app.ui.components.NumberWheelPair
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
@@ -424,6 +425,58 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     }
 }
 
+/** Soft rounded text field used inside the add/edit bottom sheets. */
+@Composable
+private fun SheetField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = true
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = singleLine,
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.fillMaxWidth()
+    )
+}
+
+/** Full-width Cancel (tonal) + Save (solid) action row for bottom sheets. */
+@Composable
+private fun SheetActions(
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+    saveEnabled: Boolean,
+    saveLabel: String = "Save"
+) {
+    val haptics = LocalHapticFeedback.current
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OutlinedButton(
+            onClick = onCancel,
+            modifier = Modifier.weight(1f).height(50.dp),
+            shape = RoundedCornerShape(14.dp)
+        ) { Text("Cancel", fontWeight = FontWeight.SemiBold) }
+        Button(
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onSave()
+            },
+            enabled = saveEnabled,
+            modifier = Modifier.weight(1f).height(50.dp),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Text(saveLabel, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubjectDialog(
     existing: Subject?,
@@ -433,23 +486,33 @@ fun SubjectDialog(
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var professor by remember { mutableStateOf(existing?.professor ?: "") }
     var credits by remember { mutableStateOf((existing?.credits ?: 4).toString()) }
-    val haptics = LocalHapticFeedback.current
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        title = { Text(if (existing == null) "Add Subject" else "Edit Subject") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Subject name") }, singleLine = true)
-                OutlinedTextField(professor, { professor = it }, label = { Text("Professor") }, singleLine = true)
-                OutlinedTextField(credits, { credits = it.filter(Char::isDigit) },
-                    label = { Text("Credits") }, singleLine = true)
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        dragHandle = { BottomSheetDefaults.DragHandle() }
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                if (existing == null) "Add Subject" else "Edit Subject",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            SheetField(name, { name = it }, "Subject name")
+            SheetField(professor, { professor = it }, "Professor")
+            SheetField(credits, { credits = it.filter(Char::isDigit) }, "Credits")
+            Spacer(Modifier.height(4.dp))
+            SheetActions(
+                onCancel = onDismiss,
+                saveEnabled = name.isNotBlank(),
+                onSave = {
                     onConfirm(
                         Subject(
                             id = existing?.id ?: 0,
@@ -458,12 +521,10 @@ fun SubjectDialog(
                             credits = credits.toIntOrNull() ?: 4
                         )
                     )
-                },
-                enabled = name.isNotBlank()
-            ) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+                }
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -485,81 +546,114 @@ fun ClassDialog(
     var endM by remember { mutableIntStateOf((existing?.endMinutes ?: 600) % 60) }
     val haptics = LocalHapticFeedback.current
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        title = { Text(if (existing == null) "Add Class" else "Edit Class") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (subjects.isEmpty()) {
-                    Text("Add a subject first.")
-                    TextButton(onClick = onAddSubject) { Text("Add Subject") }
-                } else {
-                    var expanded by remember { mutableStateOf(false) }
-                    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-                        OutlinedTextField(
-                            value = subjects.firstOrNull { it.id == subjectId }?.name ?: "",
-                            onValueChange = {}, readOnly = true,
-                            label = { Text("Subject") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-                            modifier = Modifier.menuAnchor()
-                        )
-                        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            subjects.forEach { s ->
-                                DropdownMenuItem(
-                                    text = { Text(s.name) },
-                                    onClick = { subjectId = s.id; expanded = false }
-                                )
-                            }
-                        }
-                    }
-                    Text("Day", style = MaterialTheme.typography.labelLarge)
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(7) { i ->
-                            val dow = i + 1
-                            FilterChip(
-                                selected = day == dow,
-                                onClick = { day = dow },
-                                label = {
-                                    Text(
-                                        DayOfWeek.of(dow).getDisplayName(
-                                            TextStyle.NARROW, Locale.getDefault()
-                                        )
-                                    )
-                                }
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        dragHandle = { BottomSheetDefaults.DragHandle() }
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                if (existing == null) "Add Class" else "Edit Class",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            if (subjects.isEmpty()) {
+                Text(
+                    "Add a subject first.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(onClick = onAddSubject, shape = RoundedCornerShape(14.dp)) {
+                    Text("Add Subject")
+                }
+            } else {
+                var expanded by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+                    OutlinedTextField(
+                        value = subjects.firstOrNull { it.id == subjectId }?.name ?: "",
+                        onValueChange = {}, readOnly = true,
+                        label = { Text("Subject") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().menuAnchor()
+                    )
+                    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        subjects.forEach { s ->
+                            DropdownMenuItem(
+                                text = { Text(s.name) },
+                                onClick = { subjectId = s.id; expanded = false }
                             )
                         }
                     }
-                    // Wheel pickers: hour (0-23) + minute tens/ones (0-5 / 0-9)
-                    TimeWheelRow("Start", startH, startM,
-                        onHour = { startH = it }, onMinute = { startM = it })
-                    TimeWheelRow("End", endH, endM,
-                        onHour = { endH = it }, onMinute = { endM = it })
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onConfirm(
-                        ClassSchedule(
-                            id = existing?.id ?: 0,
-                            subjectId = subjectId,
-                            dayOfWeek = day,
-                            startMinutes = startH * 60 + startM,
-                            endMinutes = endH * 60 + endM
+                Text("Day", style = MaterialTheme.typography.labelLarge)
+                // Single full-width row of weighted circular chips — no clipping.
+                Row(Modifier.fillMaxWidth()) {
+                    (1..7).forEach { dow ->
+                        FilterChip(
+                            selected = day == dow,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                day = dow
+                            },
+                            label = {
+                                Text(
+                                    DayOfWeek.of(dow).getDisplayName(
+                                        TextStyle.NARROW, Locale.getDefault()
+                                    ),
+                                    maxLines = 1
+                                )
+                            },
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            modifier = Modifier.weight(1f)
                         )
+                    }
+                }
+                // Start & End wheels inside one rounded card with a divider.
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
                     )
-                },
-                enabled = subjects.isNotEmpty() && subjectId != 0L
-            ) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+                ) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        TimeWheelRow("Start", startH, startM,
+                            onHour = { startH = it }, onMinute = { startM = it })
+                        HorizontalDivider(
+                            Modifier.padding(vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                        TimeWheelRow("End", endH, endM,
+                            onHour = { endH = it }, onMinute = { endM = it })
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                SheetActions(
+                    onCancel = onDismiss,
+                    saveEnabled = subjectId != 0L,
+                    onSave = {
+                        onConfirm(
+                            ClassSchedule(
+                                id = existing?.id ?: 0,
+                                subjectId = subjectId,
+                                dayOfWeek = day,
+                                startMinutes = startH * 60 + startM,
+                                endMinutes = endH * 60 + endM
+                            )
+                        )
+                    }
+                )
+            }
+        }
+    }
 }
 
 /** Hour wheel (0-23) + minute dual-wheel (tens 0-5, ones 0-9) row. */
