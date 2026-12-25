@@ -181,9 +181,12 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
         uri?.let {
             scope.launch {
                 try {
-                    val json = vm.exportBackup()
-                    context.contentResolver.openOutputStream(it)?.use { w ->
-                        w.write(json.toByteArray())
+                    // All file I/O on Dispatchers.IO — never block the main thread.
+                    withContext(Dispatchers.IO) {
+                        val json = vm.exportBackup()
+                        context.contentResolver.openOutputStream(it)?.use { w ->
+                            w.write(json.toByteArray())
+                        }
                     }
                     android.widget.Toast.makeText(
                         context, "Backup exported", android.widget.Toast.LENGTH_SHORT
@@ -203,8 +206,10 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
         uri?.let {
             scope.launch {
                 try {
-                    val text = context.contentResolver.openInputStream(it)
-                        ?.bufferedReader()?.use { r -> r.readText() }
+                    val text = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(it)
+                            ?.bufferedReader()?.use { r -> r.readText() }
+                    }
                     if (text != null) pendingImportJson = text
                 } catch (e: Exception) {
                     android.widget.Toast.makeText(
@@ -221,16 +226,21 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
         uri?.let {
             scope.launch {
                 try {
-                    val sb = StringBuilder("Subject,Attended,Total,Percentage\n")
-                    allSubjects.forEach { s ->
-                        val recs = allAttendance.filter { a -> a.subjectId == s.id }
-                        val att = recs.count { r -> r.status == "PRESENT" }
-                        val pct = if (recs.isEmpty()) 0.0
-                        else att * 100.0 / recs.size
-                        sb.append("\"${s.name.replace("\"", "\"\"")}\",$att,${recs.size},${"%.1f".format(pct)}\n")
+                    val csv = withContext(Dispatchers.IO) {
+                        val sb = StringBuilder("Subject,Attended,Total,Percentage\n")
+                        allSubjects.forEach { s ->
+                            val recs = allAttendance.filter { a -> a.subjectId == s.id }
+                            val att = recs.count { r -> r.status == "PRESENT" }
+                            val pct = if (recs.isEmpty()) 0.0
+                            else att * 100.0 / recs.size
+                            sb.append("\"${s.name.replace("\"", "\"\"")}\",$att,${recs.size},${"%.1f".format(pct)}\n")
+                        }
+                        sb.toString()
                     }
-                    context.contentResolver.openOutputStream(it)?.use { w ->
-                        w.write(sb.toString().toByteArray())
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(it)?.use { w ->
+                            w.write(csv.toByteArray())
+                        }
                     }
                     android.widget.Toast.makeText(
                         context, "CSV exported", android.widget.Toast.LENGTH_SHORT
@@ -846,7 +856,14 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         val ts = java.text.SimpleDateFormat(
                             "yyyyMMdd", java.util.Locale.US
                         ).format(java.util.Date())
-                        exportJsonLauncher.launch("college_tracker_backup_$ts.json")
+                        try {
+                            exportJsonLauncher.launch("college_tracker_backup_$ts.json")
+                        } catch (e: Exception) {
+                            android.widget.Toast.makeText(
+                                context, "Couldn't open file picker: ${e.message}",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 )
                 SettingsDivider()
@@ -857,7 +874,16 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     subtitle = "Restore from a previously exported JSON file",
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                        try {
+                            importLauncher.launch(
+                                arrayOf("application/json", "text/plain", "*/*")
+                            )
+                        } catch (e: Exception) {
+                            android.widget.Toast.makeText(
+                                context, "Couldn't open file picker: ${e.message}",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 )
                 SettingsDivider()
@@ -871,7 +897,14 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         val ts = java.text.SimpleDateFormat(
                             "yyyyMMdd", java.util.Locale.US
                         ).format(java.util.Date())
-                        exportCsvLauncher.launch("college_tracker_attendance_$ts.csv")
+                        try {
+                            exportCsvLauncher.launch("college_tracker_attendance_$ts.csv")
+                        } catch (e: Exception) {
+                            android.widget.Toast.makeText(
+                                context, "Couldn't open file picker: ${e.message}",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 )
                 SettingsDivider()

@@ -1051,23 +1051,39 @@ private fun SheetDateField(
         initialSelectedDateMillis = date.atStartOfDay(java.time.ZoneId.systemDefault())
             .toInstant().toEpochMilli()
     )
-    OutlinedTextField(
-        value = date.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault())),
-        onValueChange = {},
-        readOnly = true,
-        label = { Text("Date") },
-        placeholder = { Text("Select a date") },
-        trailingIcon = {
-            Icon(
-                Icons.Rounded.DateRange, contentDescription = "Pick date",
-                tint = MaterialTheme.colorScheme.primary
-            )
-        },
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { showPicker = true }
-    )
+    // readOnly+clickable on the field itself is unreliable — the field consumes
+    // the touch for focus. Instead: disabled field (explicit colors so it still
+    // looks active) + a transparent overlay that owns the tap.
+    Box {
+        OutlinedTextField(
+            value = date.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault())),
+            onValueChange = {},
+            enabled = false,
+            label = { Text("Date") },
+            placeholder = { Text("Select a date") },
+            trailingIcon = {
+                Icon(
+                    Icons.Rounded.DateRange, contentDescription = "Pick date",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                disabledTextColor = MaterialTheme.colorScheme.onSurface,
+                disabledBorderColor = MaterialTheme.colorScheme.outline,
+                disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                disabledPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                disabledTrailingIconColor = MaterialTheme.colorScheme.primary,
+                disabledContainerColor = Color.Transparent
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Box(
+            Modifier
+                .matchParentSize()
+                .clickable { showPicker = true }
+        )
+    }
     if (showPicker) {
         DatePickerDialog(
             onDismissRequest = { showPicker = false },
