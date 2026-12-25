@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -313,8 +314,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         showExamSheet = true
                                     },
-                                    label = { Text("+", fontWeight = FontWeight.Bold) },
-                                    leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) }
+                                    label = { Text("+ Add", fontWeight = FontWeight.Bold) }
                                 )
                             }
                             if (upcoming.isEmpty()) {
@@ -845,6 +845,7 @@ fun SubjectDialog(
     var credits by remember { mutableStateOf((existing?.credits ?: 4).toString()) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = { BottomSheetDefaults.DragHandle() }
@@ -852,6 +853,7 @@ fun SubjectDialog(
         Column(
             Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
@@ -906,6 +908,7 @@ fun ClassDialog(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = { BottomSheetDefaults.DragHandle() }
@@ -913,6 +916,7 @@ fun ClassDialog(
         Column(
             Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(horizontal = 20.dp)
@@ -1066,14 +1070,23 @@ private fun SheetDateField(
         initialSelectedDateMillis = date.atStartOfDay(java.time.ZoneId.systemDefault())
             .toInstant().toEpochMilli()
     )
-    SheetField(
+    OutlinedTextField(
         value = date.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault())),
         onValueChange = {},
-        label = "Date",
-        singleLine = true
-    ).let { field ->
-        Box(Modifier.fillMaxWidth().clickable { showPicker = true }) { field }
-    }
+        readOnly = true,
+        label = { Text("Date") },
+        placeholder = { Text("Select a date") },
+        trailingIcon = {
+            Icon(
+                Icons.Rounded.DateRange, contentDescription = "Pick date",
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { showPicker = true }
+    )
     if (showPicker) {
         DatePickerDialog(
             onDismissRequest = { showPicker = false },
@@ -1150,6 +1163,7 @@ fun ExtraClassSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = { BottomSheetDefaults.DragHandle() }
@@ -1157,6 +1171,7 @@ fun ExtraClassSheet(
         Column(
             Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(horizontal = 20.dp)
@@ -1244,6 +1259,7 @@ fun ExamEventSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = { BottomSheetDefaults.DragHandle() }
@@ -1251,6 +1267,7 @@ fun ExamEventSheet(
         Column(
             Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(horizontal = 20.dp)
@@ -1273,7 +1290,15 @@ fun ExamEventSheet(
                     FilterChip(
                         selected = type == t,
                         onClick = { type = t },
-                        label = { Text(t.lowercase().replaceFirstChar { it.uppercase() }) },
+                        label = {
+                            Text(
+                                t.lowercase().replaceFirstChar { it.uppercase() },
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1317,17 +1342,66 @@ fun TimetableQrSheet(vm: AppViewModel, onDismiss: () -> Unit) {
     val scanLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         com.journeyapps.barcodescanner.ScanContract()
     ) { result ->
-        val text = result?.contents
-        if (text == null) {
+        try {
+            val text = result?.contents
+            if (text == null) {
+                scanFailed = true
+            } else {
+                scanned = vm.parseQrPayload(text)
+                scanFailed = scanned == null
+            }
+        } catch (e: Exception) {
             scanFailed = true
-        } else {
-            scanned = vm.parseQrPayload(text)
-            scanFailed = scanned == null
+            android.widget.Toast.makeText(
+                context, "Scan failed: ${e.message ?: "unknown error"}",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
         }
+    }
+
+    fun launchScanner() {
+        try {
+            scanLauncher.launch(
+                com.journeyapps.barcodescanner.ScanOptions()
+                    .apply {
+                        setDesiredBarcodeFormats(
+                            com.journeyapps.barcodescanner.ScanOptions.QR_CODE
+                        )
+                        setPrompt("Scan timetable QR")
+                        setBeepEnabled(false)
+                    }
+            )
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(
+                context, "Scanner unavailable: ${e.message ?: e.javaClass.simpleName}",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    // Runtime CAMERA permission gate — request before opening the scanner.
+    val cameraPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) launchScanner()
+        else android.widget.Toast.makeText(
+            context,
+            "Camera permission is needed to scan QR codes",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+    }
+
+    fun onScanClick() {
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.CAMERA
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) launchScanner()
+        else cameraPermLauncher.launch(android.Manifest.permission.CAMERA)
     }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = { BottomSheetDefaults.DragHandle() }
@@ -1335,6 +1409,7 @@ fun TimetableQrSheet(vm: AppViewModel, onDismiss: () -> Unit) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(horizontal = 20.dp)
@@ -1411,16 +1486,7 @@ fun TimetableQrSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             scanFailed = false
-                            scanLauncher.launch(
-                                com.journeyapps.barcodescanner.ScanOptions()
-                                    .apply {
-                                        setDesiredBarcodeFormats(
-                                            com.journeyapps.barcodescanner.ScanOptions.QR_CODE
-                                        )
-                                        setPrompt("Scan timetable QR")
-                                        setBeepEnabled(false)
-                                    }
-                            )
+                            onScanClick()
                         },
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                         shape = RoundedCornerShape(14.dp)
