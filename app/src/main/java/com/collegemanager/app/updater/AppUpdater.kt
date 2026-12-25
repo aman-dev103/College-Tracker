@@ -143,12 +143,40 @@ object AppUpdater {
     private var pendingApkUrl: String? = null
     private var appContext: Context? = null
 
-    private suspend fun downloadTo(url: String, dest: File, onProgress: (Float, Long, Long) -> Unit) {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 60_000
+    private fun openAssetConnection(url: String): Pair<HttpURLConnection, Int> {
+        // GitHub asset URLs 302 to a signed CDN URL — follow redirects manually
+        // (up to 5 hops) and request raw bytes, not the GitHub API JSON.
+        var current = url
+        var hops = 0
+        while (true) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 30_000
+                readTimeout = 30_000
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", "application/octet-stream")
+                setRequestProperty("User-Agent", "CollegeTracker-Android")
+            }
+            conn.connect()
+            val code = conn.responseCode
+            if (code !in intArrayOf(301, 302, 303, 307, 308)) {
+                return conn to code
+            }
+            val location = conn.getHeaderField("Location")
+            conn.disconnect()
+            if (location.isNullOrBlank()) throw java.io.IOException("Redirect without Location")
+            hops++
+            if (hops > 5) throw java.io.IOException("Too many redirects")
+            current = if (location.startsWith("http")) location
+            else URL(URL(current), location).toString()
         }
+    }
+
+    private suspend fun downloadTo(url: String, dest: File, onProgress: (Float, Long, Long) -> Unit) {
+        val (conn, code) = openAssetConnection(url)
         try {
+            if (code !in 200..299) {
+                throw java.io.IOException("HTTP $code")
+            }
             val total = conn.contentLengthLong.coerceAtLeast(1)
             conn.inputStream.use { input ->
                 dest.outputStream().use { output ->
@@ -179,6 +207,9 @@ object AppUpdater {
         pendingPatchUrl = available.patchUrl
         pendingApkUrl = available.apkUrl
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        // Clear stale/partial downloads from previous attempts.
+        File(dir, "update.apk").delete()
+        File(dir, "update.bsdiff").delete()
 
         if (available.isDelta && available.patchUrl != null) {
             val patchFile = File(dir, "update.bsdiff")
@@ -220,7 +251,9 @@ object AppUpdater {
             _state.value = UpdateState.ReadyToInstall
         } catch (e: Exception) {
             apk.delete()
-            _state.value = UpdateState.Error(e.message ?: "Download failed")
+            _state.value = UpdateState.Error(
+                "Download failed: ${e.message ?: e.javaClass.simpleName}"
+            )
         }
     }
 
