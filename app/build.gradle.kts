@@ -13,8 +13,8 @@ android {
         applicationId = "com.collegemanager.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.1"
     }
 
     signingConfigs {
@@ -73,4 +73,7 @@ dependencies {
 
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.biometric:biometric:1.1.0")
+    implementation("org.apache.commons:commons-compress:1.27.1")
+
+    testImplementation("junit:junit:4.13.2")
 }

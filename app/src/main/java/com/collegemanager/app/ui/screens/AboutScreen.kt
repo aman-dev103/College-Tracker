@@ -239,35 +239,71 @@ fun AboutScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
                     when (val s = updateState) {
                         is AppUpdater.UpdateState.Available -> {
-                            Text(
-                                "Update available: v${s.version}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
+                            // Version & size pill
+                            val sizeLabel = formatBytes(
+                                if (s.isDelta) s.patchSizeBytes else s.sizeBytes
                             )
-                            if (s.notes.isNotBlank()) {
-                                Spacer(Modifier.height(4.dp))
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            ) {
                                 Text(
-                                    s.notes.lineSequence().take(4).joinToString("\n"),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 4
+                                    "v${s.version} • $sizeLabel " +
+                                        if (s.isDelta) "(Incremental)" else "(Full)",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(8.dp))
+                            if (s.notes.isNotBlank()) {
+                                Text(
+                                    "What's New",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)
+                                ) {
+                                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                        s.notes.lineSequence()
+                                            .map { it.trim().trimStart('-', '•', '*').trim() }
+                                            .filter { it.isNotEmpty() }
+                                            .take(8)
+                                            .forEach { line ->
+                                                Text(
+                                                    "• $line",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(vertical = 1.dp)
+                                                )
+                                            }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
                             Button(
                                 onClick = {
-                                    scope.launch {
-                                        AppUpdater.download(context, s.apkUrl)
-                                    }
+                                    scope.launch { AppUpdater.download(context, s) }
                                 },
                                 modifier = Modifier.fillMaxWidth().height(46.dp),
                                 shape = RoundedCornerShape(14.dp)
-                            ) { Text("Download & Install", fontWeight = FontWeight.Bold) }
+                            ) {
+                                Text(
+                                    "Download Update ($sizeLabel)",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                         is AppUpdater.UpdateState.Downloading -> {
+                            val total = if (s.totalBytes > 1) s.totalBytes else 0L
                             Text(
-                                "Downloading update… ${(s.progress * 100).toInt()}%",
+                                "Downloading… ${(s.progress * 100).toInt()}%" +
+                                    if (total > 0) " • ${formatBytes(s.downloadedBytes)} / ${formatBytes(total)}" else "",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -278,6 +314,20 @@ fun AboutScreen(onBack: () -> Unit) {
                                 color = if (cyber) Color(0xFF38BDF8)
                                 else MaterialTheme.colorScheme.primary
                             )
+                        }
+                        AppUpdater.UpdateState.Patching -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "Applying patch...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                         AppUpdater.UpdateState.ReadyToInstall -> {
                             Text(
@@ -408,4 +458,10 @@ fun AboutScreen(onBack: () -> Unit) {
             )
         }
     }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes <= 0 -> "0 KB"
+    bytes < 1024 * 1024 -> "${(bytes / 1024f).toInt().coerceAtLeast(1)} KB"
+    else -> "%.1f MB".format(bytes / (1024f * 1024f))
 }
