@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,9 +61,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.core.animate
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,12 +72,15 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -104,6 +105,7 @@ import com.collegemanager.app.ui.screens.SettingsScreen
 import com.collegemanager.app.ui.screens.StatsScreen
 import com.collegemanager.app.ui.components.LocalOpenAbout
 import com.collegemanager.app.ui.components.LocalOpenHelp
+import com.collegemanager.app.ui.components.LocalTopBarScrollOffset
 import com.collegemanager.app.ui.theme.CollegeManagerTheme
 import com.collegemanager.app.ui.theme.LocalMotion
 import com.collegemanager.app.ui.theme.CyberBackdrop
@@ -464,55 +466,73 @@ fun AppNav(vm: AppViewModel) {
         }
     }
 
-    // YouTube-style auto-hiding bottom bar: the bar tracks scroll 1:1 on the GPU
-    // (graphicsLayer translation — zero layout work), then snaps fully open or
-    // closed after a short idle. Resets to visible on every route change.
+    // YouTube-style chrome auto-hide: one nested-scroll connection drives BOTH
+    // bars via GPU translation (graphicsLayer — zero layout work). Positive
+    // scroll delta = scrolling down -> bars slide out; scrolling up -> back in.
+    // onPostFling snaps to fully open/closed; both reset on every route change.
+    val density = LocalDensity.current
     val bottomBarHeightPx = remember { mutableFloatStateOf(0f) }
     val bottomBarOffsetPx = remember { mutableFloatStateOf(0f) }
-    val scope = rememberCoroutineScope()
-    var snapJob by remember { mutableStateOf<Job?>(null) }
+    val topBarOffsetPx = remember { mutableFloatStateOf(0f) }
+    val topBarHeightPx = with(density) {
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx() +
+            64.dp.toPx()
+    }
 
-    val bottomBarScrollConnection = remember {
+    val chromeScrollConnection = remember(topBarHeightPx) {
         object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
+            override fun onPreScroll(
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
-                // Only react to scroll the child actually consumed — overscroll at
-                // the top of a short list must never hide the bar.
-                val dy = consumed.y
-                val height = bottomBarHeightPx.floatValue
-                if (dy != 0f && height > 0f) {
-                    val newOffset = (bottomBarOffsetPx.floatValue + dy).coerceIn(0f, height)
-                    if (newOffset != bottomBarOffsetPx.floatValue) {
-                        bottomBarOffsetPx.floatValue = newOffset
-                        snapJob?.cancel()
-                        snapJob = scope.launch {
-                            delay(140)
-                            val target =
-                                if (bottomBarOffsetPx.floatValue > height * 0.5f) height else 0f
-                            animate(bottomBarOffsetPx.floatValue, target) { v, _ ->
-                                bottomBarOffsetPx.floatValue = v
-                            }
-                        }
+                val delta = available.y
+                val bh = bottomBarHeightPx.floatValue
+                if (bh > 0f) {
+                    bottomBarOffsetPx.floatValue =
+                        (bottomBarOffsetPx.floatValue + delta).coerceIn(0f, bh)
+                }
+                topBarOffsetPx.floatValue =
+                    (topBarOffsetPx.floatValue + delta).coerceIn(0f, topBarHeightPx)
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity
+            ): Velocity {
+                val bh = bottomBarHeightPx.floatValue
+                if (bh > 0f) {
+                    val target =
+                        if (bottomBarOffsetPx.floatValue > bh * 0.5f) bh else 0f
+                    animate(bottomBarOffsetPx.floatValue, target) { v, _ ->
+                        bottomBarOffsetPx.floatValue = v
                     }
                 }
-                return Offset.Zero
+                if (topBarHeightPx > 0f) {
+                    val target =
+                        if (topBarOffsetPx.floatValue > topBarHeightPx * 0.5f) {
+                            topBarHeightPx
+                        } else 0f
+                    animate(topBarOffsetPx.floatValue, target) { v, _ ->
+                        topBarOffsetPx.floatValue = v
+                    }
+                }
+                return Velocity.Zero
             }
         }
     }
 
     LaunchedEffect(currentRoute) {
-        snapJob?.cancel()
         animate(bottomBarOffsetPx.floatValue, 0f) { v, _ -> bottomBarOffsetPx.floatValue = v }
+        animate(topBarOffsetPx.floatValue, 0f) { v, _ -> topBarOffsetPx.floatValue = v }
     }
 
     val cyberBackdrop = LocalCyber.current
     Box(Modifier.fillMaxSize()) {
     if (cyberBackdrop) CyberBackdrop()
+    CompositionLocalProvider(LocalTopBarScrollOffset provides topBarOffsetPx) {
     Scaffold(
-        modifier = Modifier.nestedScroll(bottomBarScrollConnection),
+        modifier = Modifier.nestedScroll(chromeScrollConnection),
         containerColor = if (cyberBackdrop) Color.Transparent
         else MaterialTheme.colorScheme.background,
         // Child screens own their top inset; only the bottom bar needs padding.
@@ -653,6 +673,7 @@ fun AppNav(vm: AppViewModel) {
             }
             }
         }
+    }
     }
     }
 }

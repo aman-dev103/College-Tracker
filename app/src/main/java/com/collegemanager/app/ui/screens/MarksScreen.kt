@@ -71,7 +71,7 @@ fun MarksScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             }
         } else {
             LazyColumn(
-                modifier = Modifier.padding(padding).fillMaxSize().imeNestedScroll(),
+                modifier = Modifier.padding(padding).fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 16.dp, end = 16.dp,
                     top = headerInset + 8.dp,

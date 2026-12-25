@@ -64,6 +64,15 @@ val LocalOpenHelp = compositionLocalOf<(() -> Unit)?> { null }
 val LocalScreenHeaderInset = compositionLocalOf { 0.dp }
 
 /**
+ * Shared vertical offset (px) driving the floating ScreenScaffold header —
+ * written by the root nested-scroll connection in MainActivity, read by the
+ * header's graphicsLayer so it slides away on scroll-down like YouTube.
+ */
+val LocalTopBarScrollOffset = compositionLocalOf<MutableFloatState> {
+    mutableFloatStateOf(0f)
+}
+
+/**
  * Generous bottom clearance for main lists — lets the last card scroll up into
  * the upper half of the screen instead of hugging the bottom edge.
  */
@@ -209,6 +218,7 @@ fun ScreenScaffold(
     // contentPadding, so cards scroll smoothly up underneath the translucent bar.
     val headerInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
         64.dp + 12.dp
+    val topBarOffset = LocalTopBarScrollOffset.current
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -219,11 +229,9 @@ fun ScreenScaffold(
                 content(PaddingValues(bottom = padding.calculateBottomPadding()))
                 Surface(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                    border = BorderStroke(
-                        0.5.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { translationY = -topBarOffset.floatValue }
                 ) {
                     Row(
                         Modifier

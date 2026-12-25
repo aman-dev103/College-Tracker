@@ -189,7 +189,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
         val headerInset = LocalScreenHeaderInset.current
         val bottomPad = listBottomClearance()
         LazyColumn(
-            modifier = Modifier.padding(padding).fillMaxSize().imeNestedScroll(),
+            modifier = Modifier.padding(padding).fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp, end = 16.dp,
                 top = headerInset + 8.dp,
@@ -927,8 +927,7 @@ fun ClassDialog(
                 .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
-                .imeNestedScroll()
-                .padding(horizontal = 20.dp)
+                                .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -1199,8 +1198,7 @@ fun ExtraClassSheet(
                 .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
-                .imeNestedScroll()
-                .padding(horizontal = 20.dp)
+                                .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -1296,8 +1294,7 @@ fun ExamEventSheet(
                 .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
-                .imeNestedScroll()
-                .padding(horizontal = 20.dp)
+                                .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -1489,8 +1486,7 @@ fun TimetableQrSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                 .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
-                .imeNestedScroll()
-                .padding(horizontal = 20.dp)
+                                .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {

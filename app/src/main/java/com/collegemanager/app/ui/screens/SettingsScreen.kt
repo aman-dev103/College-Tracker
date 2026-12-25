@@ -279,7 +279,6 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 .padding(padding)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .imeNestedScroll()
         ) {
             SettingsSection("Appearance") {
                 ListItem(

@@ -102,7 +102,7 @@ fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
         val headerInset = LocalScreenHeaderInset.current
         val bottomPad = listBottomClearance()
         LazyColumn(
-            modifier = Modifier.padding(padding).fillMaxSize().imeNestedScroll(),
+            modifier = Modifier.padding(padding).fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp, end = 16.dp,
                 top = headerInset + 8.dp,
