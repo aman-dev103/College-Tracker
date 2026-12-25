@@ -27,11 +27,13 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.collegemanager.app.data.AppRepository
 import com.collegemanager.app.data.ClassSchedule
 import com.collegemanager.app.data.ScheduleWithSubject
 import com.collegemanager.app.data.Subject
@@ -47,6 +49,7 @@ import com.collegemanager.app.ui.components.OverflowAction
 import com.collegemanager.app.ui.components.ScreenScaffold
 import com.collegemanager.app.ui.theme.LocalCyber
 import com.collegemanager.app.ui.theme.LocalTerminalMode
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -110,6 +113,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
 
     var showExtraSheet by remember { mutableStateOf(false) }
     var showExamSheet by remember { mutableStateOf(false) }
+    var showQrSheet by remember { mutableStateOf(false) }
     var pendingDeleteExtra by remember { mutableStateOf<com.collegemanager.app.data.ExtraClassWithSubject?>(null) }
     // Shared entrance state: every card plays its staggered drop-in on first composition.
     val listEntrance = remember {
@@ -177,6 +181,14 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                         onClick = {
                             fabMenu = false
                             showExtraSheet = true
+                        },
+                        enabled = subjects.isNotEmpty()
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Timetable QR") },
+                        onClick = {
+                            fabMenu = false
+                            showQrSheet = true
                         },
                         enabled = subjects.isNotEmpty()
                     )
@@ -710,6 +722,11 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                 showExtraSheet = false
             }
         )
+    }
+
+    // Offline QR timetable sharing sheet.
+    if (showQrSheet) {
+        TimetableQrSheet(vm = vm, onDismiss = { showQrSheet = false })
     }
 
     // Exam / viva / assignment countdown sheet.
@@ -1270,6 +1287,206 @@ fun ExamEventSheet(
                     onConfirm(title.trim(), subjectName, date, type)
                 }
             )
+        }
+    }
+}
+
+/** Share / import the whole timetable as an offline QR code. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimetableQrSheet(vm: AppViewModel, onDismiss: () -> Unit) {
+    var tab by remember { mutableIntStateOf(0) } // 0 = Share, 1 = Import
+    var payload by remember { mutableStateOf<String?>(null) }
+    var qrError by remember { mutableStateOf<String?>(null) }
+    var scanned by remember {
+        mutableStateOf<AppRepository.QrTimetable?>(null)
+    }
+    var scanFailed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val haptics = LocalHapticFeedback.current
+
+    LaunchedEffect(tab) {
+        if (tab == 0 && payload == null) {
+            payload = runCatching { vm.timetableQrPayload() }
+                .onFailure { qrError = it.message }
+                .getOrNull()
+        }
+    }
+
+    val scanLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        com.journeyapps.barcodescanner.ScanContract()
+    ) { result ->
+        val text = result?.contents
+        if (text == null) {
+            scanFailed = true
+        } else {
+            scanned = vm.parseQrPayload(text)
+            scanFailed = scanned == null
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        dragHandle = { BottomSheetDefaults.DragHandle() }
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                "Timetable QR",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            TabRow(selectedTabIndex = tab) {
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Share") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Import") })
+            }
+
+            if (tab == 0) {
+                val subs by vm.subjects.collectAsState()
+                val scheds by vm.schedules.collectAsState()
+                Text(
+                    "${subs.size} Subjects • ${scheds.size} Weekly Classes",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val bmp = payload?.let {
+                    remember(it) {
+                        runCatching {
+                            com.collegemanager.app.updater.QrCodec.qrBitmap(it)
+                        }.getOrNull()
+                    }
+                }
+                if (bmp != null) {
+                    androidx.compose.foundation.layout.Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color.White)
+                            .padding(20.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        androidx.compose.foundation.Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Timetable QR code",
+                            modifier = Modifier.size(260.dp)
+                        )
+                    }
+                    Text(
+                        "Fully offline — works without internet. Scan it from another device running College Tracker.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Text(
+                        qrError ?: "Generating QR…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                if (scanned == null) {
+                    Text(
+                        "Scan a timetable QR from another device to preview and import it.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (scanFailed) {
+                        Text(
+                            "Couldn't read that code — make sure it's a College Tracker timetable QR.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            scanFailed = false
+                            scanLauncher.launch(
+                                com.journeyapps.barcodescanner.ScanOptions()
+                                    .apply {
+                                        setDesiredBarcodeFormats(
+                                            com.journeyapps.barcodescanner.ScanOptions.QR_CODE
+                                        )
+                                        setPrompt("Scan timetable QR")
+                                        setBeepEnabled(false)
+                                    }
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Scan QR Code", fontWeight = FontWeight.Bold) }
+                } else {
+                    val qr = scanned!!
+                    AppCard {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                "${qr.subjects.size} Subjects • ${qr.schedules.size} Weekly Classes",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            qr.subjects.take(4).forEach { s ->
+                                Text(
+                                    "• ${s.first}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (qr.subjects.size > 4) {
+                                Text(
+                                    "…and ${qr.subjects.size - 4} more",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        "Merge adds missing subjects/classes. Replace wipes your current timetable first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                scope.launch {
+                                    runCatching { vm.importQrTimetable(qr, replace = false) }
+                                    scanned = null
+                                    onDismiss()
+                                }
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) { Text("Merge", fontWeight = FontWeight.SemiBold) }
+                        Button(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                scope.launch {
+                                    runCatching { vm.importQrTimetable(qr, replace = true) }
+                                    scanned = null
+                                    onDismiss()
+                                }
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error
+                            )
+                        ) { Text("Replace", fontWeight = FontWeight.Bold) }
+                    }
+                    TextButton(onClick = { scanned = null }) { Text("Scan another") }
+                }
+            }
         }
     }
 }

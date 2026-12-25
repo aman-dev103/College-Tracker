@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">College Tracker</string>
     <string name="widget_description">Shows today\'s class schedule and attendance standing</string>
+    <string name="next_class_widget_description">Shows your next upcoming class with a live countdown</string>
+    <string name="attendance_widget_description">Shows overall attendance and per-subject status</string>
 </resources>

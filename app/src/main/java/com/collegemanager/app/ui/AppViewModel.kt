@@ -195,4 +195,11 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
     suspend fun importBackup(json: String) = repository.importBackup(json)
 
     suspend fun wipeAllData() = repository.wipeAllData()
+
+    suspend fun timetableQrPayload(): String = repository.timetableQrPayload()
+
+    fun parseQrPayload(payload: String) = repository.parseQrPayload(payload)
+
+    suspend fun importQrTimetable(qr: com.collegemanager.app.data.AppRepository.QrTimetable, replace: Boolean) =
+        repository.importQrTimetable(qr, replace)
 }

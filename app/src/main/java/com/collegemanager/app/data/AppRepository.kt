@@ -3,6 +3,8 @@ package com.collegemanager.app.data
 import android.content.Context
 import com.collegemanager.app.notifications.AutoMuteScheduler
 import com.collegemanager.app.notifications.DailyReminderScheduler
+import com.collegemanager.app.widget.AttendanceWidget
+import com.collegemanager.app.widget.NextClassWidget
 import com.collegemanager.app.widget.ScheduleWidget
 import androidx.glance.appwidget.updateAll
 import androidx.room.withTransaction
@@ -182,7 +184,11 @@ class AppRepository(private val db: AppDatabase, private val context: Context) {
     }
 
     private suspend fun refreshWidget() {
-        runCatching { ScheduleWidget().updateAll(context) }
+        runCatching {
+            ScheduleWidget().updateAll(context)
+            NextClassWidget().updateAll(context)
+            AttendanceWidget().updateAll(context)
+        }
     }
 
     suspend fun saveMarks(marks: Marks) = db.marksDao().upsert(marks)
@@ -371,6 +377,117 @@ class AppRepository(private val db: AppDatabase, private val context: Context) {
             }
         }
     }
+
+    // ---------- QR timetable sharing ----------
+
+    /** Compact subjects+slots JSON, GZIP+Base64 encoded for a QR payload. */
+    suspend fun timetableQrPayload(): String {
+        val subs = db.subjectDao().getAll().first()
+        val scheds = db.scheduleDao().getAllWithSubject().first()
+        val json = org.json.JSONObject()
+            .put("app", "college_tracker_qr")
+            .put("v", 1)
+            .put(
+                "subjects", org.json.JSONArray(subs.map {
+                    org.json.JSONObject()
+                        .put("name", it.name).put("professor", it.professor)
+                        .put("credits", it.credits)
+                })
+            )
+            .put(
+                "schedules", org.json.JSONArray(scheds.map {
+                    org.json.JSONObject()
+                        .put("subject", it.subjectName).put("dayOfWeek", it.dayOfWeek)
+                        .put("startMinutes", it.startMinutes).put("endMinutes", it.endMinutes)
+                        .put("room", it.room)
+                })
+            )
+        return com.collegemanager.app.updater.QrCodec.encodePayload(json.toString())
+    }
+
+    data class QrTimetable(
+        val subjects: List<Triple<String, String, Int>>, // name, professor, credits
+        val schedules: List<org.json.JSONObject>          // raw slot objects
+    )
+
+    /** Decodes a scanned payload; null when it isn't a College Tracker QR. */
+    fun parseQrPayload(payload: String): QrTimetable? {
+        val json = com.collegemanager.app.updater.QrCodec.decodePayload(payload) ?: return null
+        return runCatching {
+            val root = org.json.JSONObject(json)
+            if (root.optString("app") != "college_tracker_qr") return null
+            val subs = root.optJSONArray("subjects") ?: return null
+            val subjects = (0 until subs.length()).map { i ->
+                val o = subs.getJSONObject(i)
+                Triple(
+                    o.optString("name"), o.optString("professor"), o.optInt("credits", 4)
+                )
+            }
+            val schedArr = root.optJSONArray("schedules") ?: org.json.JSONArray()
+            val schedules = (0 until schedArr.length()).map { schedArr.getJSONObject(it) }
+            QrTimetable(subjects, schedules)
+        }.getOrNull()
+    }
+
+    /**
+     * Imports a decoded timetable. Merge matches subjects by name and skips
+     * duplicate slots; replace wipes the current timetable first.
+     */
+    suspend fun importQrTimetable(qr: QrTimetable, replace: Boolean) {
+        db.withTransaction {
+            val existingSubjects = db.subjectDao().getAll().first()
+            val nameToId = existingSubjects.associate {
+                it.name.trim().lowercase() to it.id
+            }.toMutableMap()
+            val existingSlots = if (!replace) {
+                db.scheduleDao().getAllWithSubject().first().map {
+                    Quad(it.subjectId, it.dayOfWeek, it.startMinutes, it.endMinutes)
+                }.toMutableSet()
+            } else mutableSetOf()
+
+            if (replace) {
+                db.extraClassDao().deleteAll()
+                db.scheduleDao().deleteAll()
+                db.subjectDao().deleteAll()
+                // Orphaned attendance/marks reference deleted subject ids.
+                db.attendanceDao().deleteAll()
+                db.marksDao().deleteAll()
+                nameToId.clear()
+            }
+
+            qr.subjects.forEach { (name, professor, credits) ->
+                val key = name.trim().lowercase()
+                if (key !in nameToId) {
+                    nameToId[key] = db.subjectDao().upsert(
+                        Subject(name = name.trim(), professor = professor, credits = credits)
+                    )
+                }
+            }
+
+            qr.schedules.forEach { o ->
+                val subjectName = o.optString("subject").trim().lowercase()
+                val sid = nameToId[subjectName] ?: return@forEach
+                val slot = Quad(
+                    sid, o.optInt("dayOfWeek", 1),
+                    o.optInt("startMinutes", 0), o.optInt("endMinutes", 0)
+                )
+                if (slot in existingSlots) return@forEach
+                existingSlots.add(slot)
+                db.scheduleDao().upsert(
+                    ClassSchedule(
+                        subjectId = sid,
+                        dayOfWeek = slot.b, startMinutes = slot.c, endMinutes = slot.d,
+                        room = o.optString("room", "")
+                    )
+                )
+            }
+        }
+        DailyReminderScheduler.scheduleAll(context)
+        AutoMuteScheduler.sync(context)
+        refreshWidget()
+    }
+
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
     /** Deletes every row in every table — fresh state. */
     suspend fun wipeAllData() {
