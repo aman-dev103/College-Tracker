@@ -73,6 +73,7 @@ object AppUpdater {
             readTimeout = 15_000
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "CollegeTracker-Android")
+            setRequestProperty("Connection", "close")
         }
         return try {
             if (conn.responseCode == 404) {
@@ -86,17 +87,29 @@ object AppUpdater {
             val text = conn.inputStream.bufferedReader().use { it.readText() }
             conn.disconnect()
             JSONObject(text)
+        } catch (e: java.io.IOException) {
+            conn.disconnect()
+            throw e // let the caller retry transient socket errors
         } catch (e: Exception) {
             conn.disconnect()
             JSONObject("{\"__error\":\"${e.message ?: "fetch failed"}\"}")
         }
     }
 
+    /** One automatic retry after 500ms for transient IOException failures. */
+    private suspend fun <T> withRetry(block: suspend () -> T): T = try {
+        block()
+    } catch (e: java.io.IOException) {
+        kotlinx.coroutines.delay(500)
+        block()
+    }
+
     suspend fun checkForUpdates() {
         _state.value = UpdateState.Checking
         _state.value = withContext(Dispatchers.IO) {
             try {
-                val release = fetchJson(GITHUB_RELEASES_API) ?: return@withContext UpdateState.UpToDate
+                val release = withRetry { fetchJson(GITHUB_RELEASES_API) }
+                    ?: return@withContext UpdateState.UpToDate
                 if (release.has("__error")) {
                     return@withContext UpdateState.Error(release.getString("__error"))
                 }
@@ -155,6 +168,7 @@ object AppUpdater {
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/octet-stream")
                 setRequestProperty("User-Agent", "CollegeTracker-Android")
+                setRequestProperty("Connection", "close")
             }
             conn.connect()
             val code = conn.responseCode
@@ -214,8 +228,10 @@ object AppUpdater {
         if (available.isDelta && available.patchUrl != null) {
             val patchFile = File(dir, "update.bsdiff")
             try {
-                downloadTo(available.patchUrl, patchFile) { p, d, t ->
-                    _state.value = UpdateState.Downloading(p, d, t)
+                withRetry {
+                    downloadTo(available.patchUrl, patchFile) { p, d, t ->
+                        _state.value = UpdateState.Downloading(p, d, t)
+                    }
                 }
                 _state.value = UpdateState.Patching
                 val result = withContext(Dispatchers.IO) {
@@ -244,8 +260,10 @@ object AppUpdater {
 
         val apk = File(dir, "update.apk")
         try {
-            downloadTo(available.apkUrl, apk) { p, d, t ->
-                _state.value = UpdateState.Downloading(p, d, t)
+            withRetry {
+                downloadTo(available.apkUrl, apk) { p, d, t ->
+                    _state.value = UpdateState.Downloading(p, d, t)
+                }
             }
             apkFile = apk
             _state.value = UpdateState.ReadyToInstall
