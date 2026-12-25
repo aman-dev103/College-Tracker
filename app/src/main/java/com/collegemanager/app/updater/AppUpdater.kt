@@ -186,29 +186,33 @@ object AppUpdater {
     }
 
     private suspend fun downloadTo(url: String, dest: File, onProgress: (Float, Long, Long) -> Unit) {
-        val (conn, code) = openAssetConnection(url)
-        try {
-            if (code !in 200..299) {
-                throw java.io.IOException("HTTP $code")
-            }
-            val total = conn.contentLengthLong.coerceAtLeast(1)
-            conn.inputStream.use { input ->
-                dest.outputStream().use { output ->
-                    val buf = ByteArray(64 * 1024)
-                    var read: Int
-                    var downloaded = 0L
-                    while (input.read(buf).also { read = it } != -1) {
-                        output.write(buf, 0, read)
-                        downloaded += read
-                        onProgress(
-                            (downloaded.toFloat() / total).coerceIn(0f, 1f),
-                            downloaded, total
-                        )
+        // All socket + file I/O strictly on Dispatchers.IO — calling this from
+        // the main thread throws NetworkOnMainThreadException.
+        withContext(Dispatchers.IO) {
+            val (conn, code) = openAssetConnection(url)
+            try {
+                if (code !in 200..299) {
+                    throw java.io.IOException("HTTP $code")
+                }
+                val total = conn.contentLengthLong.coerceAtLeast(1)
+                conn.inputStream.use { input ->
+                    dest.outputStream().use { output ->
+                        val buf = ByteArray(64 * 1024)
+                        var read: Int
+                        var downloaded = 0L
+                        while (input.read(buf).also { read = it } != -1) {
+                            output.write(buf, 0, read)
+                            downloaded += read
+                            onProgress(
+                                (downloaded.toFloat() / total).coerceIn(0f, 1f),
+                                downloaded, total
+                            )
+                        }
                     }
                 }
+            } finally {
+                conn.disconnect()
             }
-        } finally {
-            conn.disconnect()
         }
     }
 
