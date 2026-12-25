@@ -205,7 +205,7 @@ fun ThemedDropdownMenu(
  * Scaffold with a compact TopAppBar and three-dot overflow menu.
  * Custom headers (e.g. greeting + date) belong in the scrollable content.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ScreenScaffold(
     title: String,
@@ -216,8 +216,10 @@ fun ScreenScaffold(
     // Edge-to-edge: content draws behind the status bar and the floating header.
     // Screens reserve the header zone via LocalScreenHeaderInset in their list
     // contentPadding, so cards scroll smoothly up underneath the translucent bar.
-    val headerInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
-        64.dp + 12.dp
+    // statusBarsIgnoringVisibility keeps the header height stable while the
+    // system status bar auto-hides — no layout jump.
+    val headerInset = WindowInsets.statusBarsIgnoringVisibility
+        .asPaddingValues().calculateTopPadding() + 64.dp + 12.dp
     val topBarOffset = LocalTopBarScrollOffset.current
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -236,7 +238,7 @@ fun ScreenScaffold(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .statusBarsPadding()
+                            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                             .height(64.dp)
                             .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
