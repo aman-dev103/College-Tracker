@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#F8F9FF</color>
+    <color name="ic_launcher_background_neon">#0B1020</color>
+    <color name="ic_launcher_background_minimal">#F7F4EC</color>
+    <color name="ic_launcher_background_scholar">#14532D</color>
+    <color name="ic_launcher_background_terminal">#000000</color>
+    <color name="ic_launcher_background_tracker">#0B0C10</color>
+    <color name="ic_launcher_background_light">#FFFFFF</color>
+    <color name="ic_launcher_background_stealth">#0A0A0F</color>
+    <color name="ic_launcher_background_holo">#0D0B1E</color>
+    <color name="ic_launcher_background_data">#071018</color>
+    <color name="ic_launcher_background_prism">#12061E</color>
+    <color name="ic_launcher_background_nova">#0B0618</color>
+    <color name="ic_launcher_background_wave">#071018</color>
+    <color name="ic_launcher_background_mono">#000000</color>
+</resources>

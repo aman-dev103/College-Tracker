@@ -1,0 +1,29 @@
+package com.collegemanager.app
+
+import android.app.Application
+import com.collegemanager.app.data.AppDatabase
+import com.collegemanager.app.data.AppRepository
+import com.collegemanager.app.notifications.AutoMuteScheduler
+import com.collegemanager.app.notifications.DailyReminderScheduler
+import com.collegemanager.app.settings.AppSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class CollegeManagerApp : Application() {
+    val repository by lazy {
+        AppRepository(AppDatabase.getInstance(this), this)
+    }
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun onCreate() {
+        super.onCreate()
+        AppSettings.init(this)
+        // (Re)schedule class reminders and auto-mute alarms on process start.
+        appScope.launch {
+            DailyReminderScheduler.scheduleAll(this@CollegeManagerApp)
+            AutoMuteScheduler.sync(this@CollegeManagerApp)
+        }
+    }
+}

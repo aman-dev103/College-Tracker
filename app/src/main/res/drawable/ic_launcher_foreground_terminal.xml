@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- phosphor green > prompt -->
+    <path
+        android:fillColor="#39FF14"
+        android:pathData="M30,32 L52,54 L30,76 L39,85 L61,63 L39,41 Z" />
+    <!-- underscore cursor block -->
+    <path
+        android:fillColor="#39FF14"
+        android:pathData="M58,74 L86,74 L86,84 L58,84 Z" />
+</vector>

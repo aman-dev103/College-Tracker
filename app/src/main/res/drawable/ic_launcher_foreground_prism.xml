@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- triangular prism mesh -->
+    <path android:strokeColor="#00E5FF" android:strokeWidth="3" android:fillColor="#00000000"
+        android:pathData="M54,24 L82,74 L26,74 Z" />
+    <path android:strokeColor="#E0115F" android:strokeWidth="2" android:fillColor="#00000000"
+        android:pathData="M54,24 L54,74 M26,74 L54,49 L82,74" />
+    <path android:fillColor="#00E5FF" android:fillAlpha="0.35"
+        android:pathData="M54,24 L82,74 L54,74 Z" />
+    <path android:fillColor="#E0115F" android:fillAlpha="0.35"
+        android:pathData="M54,24 L26,74 L54,74 Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,44 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+</vector>

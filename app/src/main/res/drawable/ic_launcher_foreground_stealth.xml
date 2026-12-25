@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- wireframe diamond -->
+    <path android:strokeColor="#8A8F98" android:strokeWidth="2.5" android:fillColor="#00000000"
+        android:pathData="M54,26 L78,54 L54,82 L30,54 Z" />
+    <path android:strokeColor="#5C6470" android:strokeWidth="1.5" android:fillColor="#00000000"
+        android:pathData="M54,38 L68,54 L54,70 L40,54 Z" />
+    <path android:fillColor="#00E5FF"
+        android:pathData="M54,50 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+    <!-- corner ticks -->
+    <path android:strokeColor="#3A3F47" android:strokeWidth="2" android:fillColor="#00000000"
+        android:pathData="M30,26 L30,20 M30,26 L36,26 M78,82 L78,88 M78,82 L72,82" />
+</vector>

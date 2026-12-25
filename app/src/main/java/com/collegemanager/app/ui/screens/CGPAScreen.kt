@@ -1,0 +1,408 @@
+package com.collegemanager.app.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.collegemanager.app.data.SemesterRecord
+import com.collegemanager.app.domain.Grading
+import com.collegemanager.app.settings.AppSettings
+import com.collegemanager.app.ui.AppViewModel
+import com.collegemanager.app.ui.components.AppCard
+import com.collegemanager.app.ui.components.appAnimateItem
+import com.collegemanager.app.ui.components.OverflowAction
+import com.collegemanager.app.ui.components.ScreenScaffold
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlin.math.roundToInt
+
+private val WheelItemHeight = 44.dp
+private val WheelVisibleItems = 3
+
+@Composable
+fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
+    val subjects by vm.subjects.collectAsState()
+    val marksBySubject by vm.marksBySubject.collectAsState()
+    val semesters by vm.semesters.collectAsState()
+    val currentSem by AppSettings.currentSemester.collectAsState()
+    val finalMax by AppSettings.predictorFinalMax.collectAsState()
+    val haptics = LocalHapticFeedback.current
+    var finishDialog by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val totalMax = Grading.totalMax(finalMax)
+
+    // Live current-semester SGPA from entered marks (credit-weighted).
+    val live = remember(subjects, marksBySubject, totalMax) {
+        var weighted = 0.0
+        var credits = 0
+        subjects.forEach { s ->
+            val m = marksBySubject[s.id] ?: return@forEach
+            if (!Grading.hasAnyMarks(m)) return@forEach
+            val direct = Grading.directPercentage(m)
+            if (direct != null) {
+                weighted += Grading.gradePoint(direct) * s.credits
+                credits += s.credits
+                return@forEach
+            }
+            val earned = Grading.nonFinalTotal(m) +
+                (if (m.finalExam >= 0) m.finalExam else 0)
+            weighted += Grading.gradePoint(earned * 100.0 / totalMax) * s.credits
+            credits += s.credits
+        }
+        if (credits > 0) weighted / credits to credits else null
+    }
+
+    // Completed semesters = records for semesters before the selected one.
+    val completed = remember(semesters, currentSem) {
+        semesters.filter { it.semesterNumber < currentSem }
+    }
+    val histWeighted = completed.sumOf { it.sgpa * it.credits }
+    val histCredits = completed.sumOf { it.credits }
+    val historicalCgpa = if (histCredits > 0) histWeighted / histCredits else null
+
+    val projected = remember(historicalCgpa, histCredits, live) {
+        val (liveSgpa, liveCredits) = live ?: (null to 0)
+        when {
+            historicalCgpa != null && liveSgpa != null ->
+                (histWeighted + liveSgpa * liveCredits) / (histCredits + liveCredits)
+            historicalCgpa != null -> historicalCgpa
+            liveSgpa != null -> liveSgpa
+            else -> null
+        }
+    }
+
+    ScreenScaffold(
+        title = "CGPA",
+        overflowActions = listOf(OverflowAction("Settings", onOpenSettings))
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.padding(padding).fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // ---- Semester wheel picker ----
+            item {
+                Text(
+                    "Current Semester",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                SemesterWheel(currentSem) { AppSettings.setCurrentSemester(it) }
+            }
+
+            // ---- Live CGPA summary card ----
+            item {
+                Spacer(Modifier.height(8.dp))
+                AppCard(appAnimateItem()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(Modifier.fillMaxWidth()) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Historical CGPA",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    historicalCgpa?.let { "%.2f".format(it) } ?: "—",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Sem $currentSem live SGPA",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    live?.first?.let { "%.2f".format(it) } ?: "—",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        HorizontalDivider()
+                        Spacer(Modifier.height(12.dp))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Projected Overall CGPA",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                projected?.let { "%.2f".format(it) } ?: "—",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (live == null && historicalCgpa == null) {
+                            Text(
+                                "Enter marks in the Marks tab or add past semesters below.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ---- Finish semester ----
+            if (currentSem < 8) {
+                item {
+                    Spacer(Modifier.height(12.dp))
+                    AppCard(appAnimateItem()) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                "Semester ${currentSem} complete?",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "Archive your SGPA, wipe the timetable, and start Sem ${currentSem + 1} fresh.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Button(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    finishDialog = true
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text("Finish Semester → Sem ${currentSem + 1}")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- Prior semester inputs ----
+            item {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Previous Semesters",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            if (currentSem == 1) {
+                item {
+                    Text(
+                        "No prior semesters — you're on Semester 1.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                items((1 until currentSem).toList(), key = { "sem_$it" }) { semNum ->
+                    val record = semesters.firstOrNull { it.semesterNumber == semNum }
+                    PriorSemesterCard(
+                        semNum = semNum,
+                        initial = record,
+                        onSave = { sgpa, credits ->
+                            vm.saveSemester(
+                                SemesterRecord(semNum, sgpa, credits)
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    if (finishDialog) {
+        val liveSgpa = live?.first ?: historicalCgpa ?: 0.0
+        val liveCredits = live?.second?.takeIf { it > 0 } ?: 20
+        var sgpaText by remember { mutableStateOf("%.2f".format(liveSgpa)) }
+        var creditsText by remember { mutableStateOf(liveCredits.toString()) }
+        AlertDialog(
+            onDismissRequest = { finishDialog = false },
+            title = { Text("Finish Semester $currentSem?") },
+            text = {
+                Column {
+                    Text(
+                        "This archives Sem $currentSem's SGPA into your CGPA history, " +
+                            "clears all subjects, classes, attendance and marks, " +
+                            "then moves you to Sem ${currentSem + 1}.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = sgpaText,
+                        onValueChange = {
+                            if (it.length <= 5 && it.all { c -> c.isDigit() || c == '.' }) sgpaText = it
+                        },
+                        label = { Text("Final SGPA (0–10)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = creditsText,
+                        onValueChange = {
+                            if (it.length <= 3 && it.all { c -> c.isDigit() }) creditsText = it
+                        },
+                        label = { Text("Credits") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val sgpa = sgpaText.toDoubleOrNull()?.coerceIn(0.0, 10.0) ?: return@TextButton
+                    val credits = (creditsText.toIntOrNull() ?: 20).coerceIn(1, 60)
+                    vm.finishSemester(sgpa, credits) { sem ->
+                        finishDialog = false
+                        android.widget.Toast.makeText(
+                            context,
+                            "Sem $sem archived! Welcome to Sem ${sem + 1}.",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }) { Text("Archive & Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { finishDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+/** Snapping 3-item vertical wheel: Sem 1..8. */
+@Composable
+private fun SemesterWheel(selected: Int, onSelect: (Int) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (selected - 1).coerceIn(0, 7))
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex }
+            .distinctUntilChanged()
+            .drop(1) // skip the initial composition emission — no haptic on tab open
+            .collect { idx ->
+                val sem = (idx + 1).coerceIn(1, 8)
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onSelect(sem)
+            }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(WheelItemHeight * WheelVisibleItems)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+    ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                vertical = WheelItemHeight // centers first item
+            ),
+            flingBehavior = androidx.compose.foundation.gestures.snapping
+                .rememberSnapFlingBehavior(listState)
+        ) {
+            items(8) { idx ->
+                val sem = idx + 1
+                val isSel = sem == selected
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(WheelItemHeight),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "Sem $sem",
+                        fontSize = if (isSel) 20.sp else 15.sp,
+                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isSel) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PriorSemesterCard(
+    semNum: Int,
+    initial: SemesterRecord?,
+    onSave: (Double, Int) -> Unit
+) {
+    var sgpaText by remember(semNum, initial) {
+        mutableStateOf(initial?.sgpa?.let { "%.2f".format(it) } ?: "")
+    }
+    var creditsText by remember(semNum, initial) {
+        mutableStateOf(initial?.credits?.toString() ?: "20")
+    }
+
+    LaunchedEffect(sgpaText, creditsText) {
+        val sgpa = sgpaText.toDoubleOrNull()
+        val credits = creditsText.toIntOrNull() ?: 20
+        if (sgpa != null && sgpa in 0.0..10.0) {
+            onSave(sgpa, credits.coerceIn(1, 40))
+        }
+    }
+
+    AppCard(Modifier) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Sem $semNum",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.width(64.dp)
+            )
+            OutlinedTextField(
+                value = sgpaText,
+                onValueChange = { v ->
+                    if (v.length <= 5 && v.all { it.isDigit() || it == '.' }) sgpaText = v
+                },
+                label = { Text("SGPA") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            OutlinedTextField(
+                value = creditsText,
+                onValueChange = { v -> if (v.length <= 3 && v.all { it.isDigit() }) creditsText = v },
+                label = { Text("Credits") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.width(96.dp)
+            )
+        }
+    }
+}

@@ -1,0 +1,138 @@
+package com.collegemanager.app.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.collegemanager.app.data.AppRepository
+import com.collegemanager.app.data.ClassSchedule
+import com.collegemanager.app.data.Marks
+import com.collegemanager.app.data.ScheduleWithSubject
+import com.collegemanager.app.data.Subject
+import com.collegemanager.app.domain.Grading
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+class AppViewModel(private val repository: AppRepository) : ViewModel() {
+
+    val subjects: StateFlow<List<Subject>> = repository.subjects
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val schedules: StateFlow<List<ScheduleWithSubject>> = repository.schedules
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val attendance: StateFlow<List<com.collegemanager.app.data.Attendance>> = repository.attendance
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val attendancePercentages: StateFlow<Map<Long, Double>> = repository.attendancePercentages
+        .map { list -> list.associate { it.subjectId to it.percentage } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val marksList: StateFlow<List<Marks>> = repository.marks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val marksBySubject: StateFlow<Map<Long, Marks>> = marksList
+        .map { it.associateBy { m -> m.subjectId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val semesters: StateFlow<List<com.collegemanager.app.data.SemesterRecord>> =
+        repository.semesters
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val attendanceLog: StateFlow<List<com.collegemanager.app.data.AttendanceLog>> =
+        repository.attendanceLog
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun todaySchedules(): List<ScheduleWithSubject> {
+        val today = java.time.LocalDate.now().dayOfWeek.value
+        return schedules.value.filter { it.dayOfWeek == today }
+            .sortedBy { it.startMinutes }
+    }
+
+    fun upcomingToday(): List<ScheduleWithSubject> {
+        val nowMinutes = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
+        val today = java.time.LocalDate.now().dayOfWeek.value
+        return schedules.value.filter { it.dayOfWeek == today && it.endMinutes >= nowMinutes }
+            .sortedBy { it.startMinutes }
+    }
+
+    fun addSubject(name: String, professor: String, credits: Int, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.addSubject(Subject(name = name, professor = professor, credits = credits))
+            onDone()
+        }
+    }
+
+    fun updateSubject(subject: Subject) {
+        viewModelScope.launch { repository.updateSubject(subject) }
+    }
+
+    fun deleteSubject(id: Long) {
+        viewModelScope.launch { repository.deleteSubject(id) }
+    }
+
+    fun addSchedule(subjectId: Long, dayOfWeek: Int, startMinutes: Int, endMinutes: Int) {
+        viewModelScope.launch {
+            repository.addSchedule(
+                ClassSchedule(subjectId = subjectId, dayOfWeek = dayOfWeek,
+                    startMinutes = startMinutes, endMinutes = endMinutes)
+            )
+        }
+    }
+
+    fun updateSchedule(id: Long, subjectId: Long, dayOfWeek: Int, startMinutes: Int, endMinutes: Int) {
+        viewModelScope.launch {
+            repository.updateSchedule(
+                ClassSchedule(id = id, subjectId = subjectId, dayOfWeek = dayOfWeek,
+                    startMinutes = startMinutes, endMinutes = endMinutes)
+            )
+        }
+    }
+
+    fun deleteSchedule(id: Long) {
+        viewModelScope.launch { repository.deleteSchedule(id) }
+    }
+
+    fun saveSemester(record: com.collegemanager.app.data.SemesterRecord) {
+        viewModelScope.launch { repository.upsertSemester(record) }
+    }
+
+    /** Archives current semester, wipes active data, advances to next. */
+    fun finishSemester(sgpa: Double, credits: Int, onDone: (Int) -> Unit) {
+        viewModelScope.launch {
+            val sem = repository.archiveSemester(sgpa, credits)
+            onDone(sem)
+        }
+    }
+
+    fun markAttendance(subjectId: Long, scheduleId: Long, present: Boolean) {
+        viewModelScope.launch {
+            repository.markAttendance(scheduleId, subjectId, LocalDate.now().toString(), present)
+        }
+    }
+
+    /** Bulk-mark every class scheduled for today. */
+    fun markAllTodayAttendance(present: Boolean) {
+        val today = LocalDate.now().dayOfWeek.value
+        val date = LocalDate.now().toString()
+        val todays = schedules.value.filter { it.dayOfWeek == today }
+        viewModelScope.launch {
+            todays.forEach { cls ->
+                repository.markAttendance(cls.id, cls.subjectId, date, present)
+            }
+        }
+    }
+
+    fun saveMarks(marks: Marks) {
+        viewModelScope.launch { repository.saveMarks(marks) }
+    }
+
+    fun predict(targetCgpa: Double): Grading.CgpaResult =
+        Grading.predict(targetCgpa, subjects.value, marksList.value)
+
+    fun refreshReminders() {
+        viewModelScope.launch { repository.rescheduleReminders() }
+    }
+}
