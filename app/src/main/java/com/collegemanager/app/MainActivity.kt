@@ -59,11 +59,21 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.animation.core.animate
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.Color
@@ -454,10 +464,55 @@ fun AppNav(vm: AppViewModel) {
         }
     }
 
+    // YouTube-style auto-hiding bottom bar: the bar tracks scroll 1:1 on the GPU
+    // (graphicsLayer translation — zero layout work), then snaps fully open or
+    // closed after a short idle. Resets to visible on every route change.
+    val bottomBarHeightPx = remember { mutableFloatStateOf(0f) }
+    val bottomBarOffsetPx = remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    var snapJob by remember { mutableStateOf<Job?>(null) }
+
+    val bottomBarScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                // Only react to scroll the child actually consumed — overscroll at
+                // the top of a short list must never hide the bar.
+                val dy = consumed.y
+                val height = bottomBarHeightPx.floatValue
+                if (dy != 0f && height > 0f) {
+                    val newOffset = (bottomBarOffsetPx.floatValue + dy).coerceIn(0f, height)
+                    if (newOffset != bottomBarOffsetPx.floatValue) {
+                        bottomBarOffsetPx.floatValue = newOffset
+                        snapJob?.cancel()
+                        snapJob = scope.launch {
+                            delay(140)
+                            val target =
+                                if (bottomBarOffsetPx.floatValue > height * 0.5f) height else 0f
+                            animate(bottomBarOffsetPx.floatValue, target) { v, _ ->
+                                bottomBarOffsetPx.floatValue = v
+                            }
+                        }
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    LaunchedEffect(currentRoute) {
+        snapJob?.cancel()
+        animate(bottomBarOffsetPx.floatValue, 0f) { v, _ -> bottomBarOffsetPx.floatValue = v }
+    }
+
     val cyberBackdrop = LocalCyber.current
     Box(Modifier.fillMaxSize()) {
     if (cyberBackdrop) CyberBackdrop()
     Scaffold(
+        modifier = Modifier.nestedScroll(bottomBarScrollConnection),
         containerColor = if (cyberBackdrop) Color.Transparent
         else MaterialTheme.colorScheme.background,
         // Child screens own their top inset; only the bottom bar needs padding.
@@ -475,7 +530,13 @@ fun AppNav(vm: AppViewModel) {
                 // Floating glass dock in Cyber mode; standard bar otherwise.
                 val barShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
                 Box(
-                    modifier = if (cyber) {
+                    modifier = Modifier
+                        .graphicsLayer { translationY = bottomBarOffsetPx.floatValue }
+                        .onSizeChanged {
+                            bottomBarHeightPx.floatValue = it.height.toFloat()
+                        }
+                        .then(
+                            if (cyber) {
                         Modifier
                             .fillMaxWidth()
                             .clip(barShape)
@@ -507,6 +568,7 @@ fun AppNav(vm: AppViewModel) {
                                 )
                             }
                     } else Modifier
+                        )
                 ) {
                 NavigationBar(
                     containerColor = if (cyber) Color.Transparent else MaterialTheme.colorScheme.surface,

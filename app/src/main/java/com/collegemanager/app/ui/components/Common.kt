@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +55,21 @@ val LocalOpenAbout = compositionLocalOf<(() -> Unit)?> { null }
 
 /** Opens the Help & Feedback screen — provided by the nav host, consumed by the menu. */
 val LocalOpenHelp = compositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * Top space (status bar + floating header height) that scrollable content must
+ * reserve via `contentPadding` so the first item sits below the translucent
+ * ScreenScaffold header while later items glide up beneath it.
+ */
+val LocalScreenHeaderInset = compositionLocalOf { 0.dp }
+
+/**
+ * Generous bottom clearance for main lists — lets the last card scroll up into
+ * the upper half of the screen instead of hugging the bottom edge.
+ */
+@Composable
+fun listBottomClearance(): Dp =
+    240.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 data class OverflowAction(val label: String, val onClick: () -> Unit)
 
@@ -187,36 +204,49 @@ fun ScreenScaffold(
     floatingActionButton: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit
 ) {
+    // Edge-to-edge: content draws behind the status bar and the floating header.
+    // Screens reserve the header zone via LocalScreenHeaderInset in their list
+    // contentPadding, so cards scroll smoothly up underneath the translucent bar.
+    val headerInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+        64.dp + 12.dp
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        // Screens handle their own top inset via the header's statusBarsPadding —
-        // zeroing content insets prevents the double status-bar gap.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            // Compact custom header: only clears the status bar, no TopAppBar gap.
-            Surface(color = MaterialTheme.colorScheme.surface) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .height(64.dp)
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        floatingActionButton = { floatingActionButton?.invoke() }
+    ) { padding ->
+        CompositionLocalProvider(LocalScreenHeaderInset provides headerInset) {
+            Box(Modifier.fillMaxSize()) {
+                content(PaddingValues(bottom = padding.calculateBottomPadding()))
+                Surface(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    border = BorderStroke(
+                        0.5.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (overflowActions.isNotEmpty()) {
-                        ProfileSheetMenu(overflowActions)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .height(64.dp)
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (overflowActions.isNotEmpty()) {
+                            ProfileSheetMenu(overflowActions)
+                        }
                     }
                 }
             }
-        },
-        floatingActionButton = { floatingActionButton?.invoke() }
-    ) { padding -> content(padding) }
+        }
+    }
 }
 
 /** Three-dot menu for individual cards. */
@@ -637,7 +667,8 @@ fun DonateSheet(onDismiss: () -> Unit) {
                             if (it.length <= 6 && it.all { c -> c.isDigit() }) amount = it
                         },
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Done
                         ),
                         singleLine = true,
                         textStyle = MaterialTheme.typography.titleMedium.copy(
@@ -645,6 +676,15 @@ fun DonateSheet(onDismiss: () -> Unit) {
                         ),
                         modifier = Modifier.padding(start = 6.dp).width(90.dp)
                     )
+                    if (amount.isNotEmpty()) {
+                        IconButton(onClick = { amount = "" }) {
+                            Icon(
+                                Icons.Rounded.Close, contentDescription = "Clear",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))

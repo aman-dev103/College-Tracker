@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,9 +38,11 @@ import com.collegemanager.app.ui.components.appAnimateItem
 import com.collegemanager.app.ui.components.EmptyState
 import com.collegemanager.app.ui.components.OverflowAction
 import com.collegemanager.app.ui.components.ScreenScaffold
+import com.collegemanager.app.ui.components.LocalScreenHeaderInset
+import com.collegemanager.app.ui.components.listBottomClearance
 import com.collegemanager.app.ui.theme.LocalMotion
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MarksScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val subjects by vm.subjects.collectAsState()
@@ -57,8 +60,10 @@ fun MarksScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
         title = "Marks",
         overflowActions = listOf(OverflowAction("Settings", onOpenSettings))
     ) { padding ->
+        val headerInset = LocalScreenHeaderInset.current
+        val bottomPad = listBottomClearance()
         if (subjects.isEmpty()) {
-            Box(Modifier.padding(padding)) {
+            Box(Modifier.padding(padding).padding(top = headerInset)) {
                 EmptyState(
                     title = "No subjects yet",
                     subtitle = "Add subjects from the Schedule tab, then tap a card here to enter marks."
@@ -66,8 +71,12 @@ fun MarksScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             }
         } else {
             LazyColumn(
-                modifier = Modifier.padding(padding).fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                modifier = Modifier.padding(padding).fillMaxSize().imeNestedScroll(),
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp,
+                    top = headerInset + 8.dp,
+                    bottom = bottomPad
+                ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
@@ -246,6 +255,7 @@ private fun MarkRow(label: String, value: Int, max: Int) {
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun MarksDialog(
     subject: Subject,
     existing: Marks?,
@@ -342,7 +352,8 @@ fun MarksDialog(
         shape = RoundedCornerShape(24.dp),
         title = { Text("Marks — ${subject.name}") },
         text = {
-            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .imeNestedScroll()) {
                 if (direct) {
                     MarksWheelSection("direct", "Total Marks (out of 100)",
                         if (directTotal < 0) 0 else directTotal, 100) { directTotal = it }

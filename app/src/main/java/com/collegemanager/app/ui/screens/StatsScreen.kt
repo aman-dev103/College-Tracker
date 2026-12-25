@@ -3,6 +3,7 @@ package com.collegemanager.app.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,8 @@ import com.collegemanager.app.ui.components.appAnimateItem
 import com.collegemanager.app.ui.components.EmptyState
 import com.collegemanager.app.ui.components.OverflowAction
 import com.collegemanager.app.ui.components.ScreenScaffold
+import com.collegemanager.app.ui.components.LocalScreenHeaderInset
+import com.collegemanager.app.ui.components.listBottomClearance
 import com.collegemanager.app.ui.components.ThemedProgress
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -63,7 +66,7 @@ private fun attendanceAdvice(pct: Double?, counts: Pair<Int, Int>?): Advice? {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val subjects by vm.subjects.collectAsState()
@@ -115,8 +118,10 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
         title = "Stats",
         overflowActions = listOf(OverflowAction("Settings", onOpenSettings))
     ) { padding ->
+        val headerInset = LocalScreenHeaderInset.current
+        val bottomPad = listBottomClearance()
         if (subjects.isEmpty() && attendance.isEmpty()) {
-            Box(Modifier.padding(padding)) {
+            Box(Modifier.padding(padding).padding(top = headerInset)) {
                 EmptyState(
                     title = "No data yet",
                     subtitle = "Add subjects and record attendance to see your stats."
@@ -124,8 +129,12 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             }
         } else {
             LazyColumn(
-                modifier = Modifier.padding(padding).fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                modifier = Modifier.padding(padding).fillMaxSize().imeNestedScroll(),
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp,
+                    top = headerInset + 8.dp,
+                    bottom = bottomPad
+                ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // ---- Semester overview ----
@@ -704,7 +713,7 @@ private fun AttendanceHeatmap(attendance: List<com.collegemanager.app.data.Atten
 
 // ---------- Bunk simulator ----------
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun BunkSimulatorSheet(
     subjects: List<com.collegemanager.app.data.Subject>,
@@ -762,6 +771,7 @@ private fun BunkSimulatorSheet(
                 .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .imeNestedScroll()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {

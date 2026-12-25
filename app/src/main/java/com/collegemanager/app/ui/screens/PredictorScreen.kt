@@ -2,6 +2,7 @@ package com.collegemanager.app.ui.screens
 
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -19,8 +20,11 @@ import com.collegemanager.app.ui.components.appAnimateItem
 import com.collegemanager.app.ui.components.EmptyState
 import com.collegemanager.app.ui.components.OverflowAction
 import com.collegemanager.app.ui.components.ScreenScaffold
+import com.collegemanager.app.ui.components.LocalScreenHeaderInset
+import com.collegemanager.app.ui.components.listBottomClearance
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun PredictorScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val subjects by vm.subjects.collectAsState()
     val marksList by vm.marksList.collectAsState()
@@ -51,8 +55,10 @@ fun PredictorScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
         title = "Predictor",
         overflowActions = listOf(OverflowAction("Settings", onOpenSettings))
     ) { padding ->
+        val headerInset = LocalScreenHeaderInset.current
+        val bottomPad = listBottomClearance()
         if (result.predictions.isEmpty()) {
-            Box(Modifier.padding(padding)) {
+            Box(Modifier.padding(padding).padding(top = headerInset)) {
                 EmptyState(
                     title = "Nothing to predict yet",
                     subtitle = "Enter marks for your subjects in the Marks tab to see how many final-exam marks you need."
@@ -60,8 +66,12 @@ fun PredictorScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             }
         } else {
             LazyColumn(
-                modifier = Modifier.padding(padding).fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                modifier = Modifier.padding(padding).fillMaxSize().imeNestedScroll(),
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp,
+                    top = headerInset + 8.dp,
+                    bottom = bottomPad
+                ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {

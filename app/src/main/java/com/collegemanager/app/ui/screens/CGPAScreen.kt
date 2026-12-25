@@ -3,12 +3,16 @@ package com.collegemanager.app.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -29,6 +33,8 @@ import com.collegemanager.app.ui.components.AppCard
 import com.collegemanager.app.ui.components.appAnimateItem
 import com.collegemanager.app.ui.components.OverflowAction
 import com.collegemanager.app.ui.components.ScreenScaffold
+import com.collegemanager.app.ui.components.LocalScreenHeaderInset
+import com.collegemanager.app.ui.components.listBottomClearance
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlin.math.roundToInt
@@ -37,6 +43,7 @@ private val WheelItemHeight = 44.dp
 private val WheelVisibleItems = 3
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val subjects by vm.subjects.collectAsState()
     val marksBySubject by vm.marksBySubject.collectAsState()
@@ -92,9 +99,15 @@ fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
         title = "CGPA",
         overflowActions = listOf(OverflowAction("Settings", onOpenSettings))
     ) { padding ->
+        val headerInset = LocalScreenHeaderInset.current
+        val bottomPad = listBottomClearance()
         LazyColumn(
-            modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.padding(padding).fillMaxSize().imeNestedScroll(),
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp,
+                top = headerInset + 8.dp,
+                bottom = bottomPad
+            ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // ---- Semester wheel picker ----
@@ -260,7 +273,10 @@ fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                         },
                         label = { Text("Final SGPA (0–10)") },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next
+                        ),
+                        trailingIcon = { ClearFieldIcon(sgpaText) { sgpaText = "" } },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(8.dp))
@@ -271,7 +287,10 @@ fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                         },
                         label = { Text("Credits") },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Done
+                        ),
+                        trailingIcon = { ClearFieldIcon(creditsText) { creditsText = "" } },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -394,7 +413,10 @@ private fun PriorSemesterCard(
                     if (v.length <= 5 && v.all { it.isDigit() || it == '.' }) sgpaText = v
                 },
                 label = { Text("SGPA") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next
+                ),
+                trailingIcon = { ClearFieldIcon(sgpaText) { sgpaText = "" } },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
@@ -403,9 +425,27 @@ private fun PriorSemesterCard(
                 value = creditsText,
                 onValueChange = { v -> if (v.length <= 3 && v.all { it.isDigit() }) creditsText = v },
                 label = { Text("Credits") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number, imeAction = ImeAction.Done
+                ),
+                trailingIcon = { ClearFieldIcon(creditsText) { creditsText = "" } },
                 singleLine = true,
                 modifier = Modifier.width(96.dp)
+            )
+        }
+    }
+}
+
+/** Subtle trailing × shown inside a text field while it has content. */
+@Composable
+private fun ClearFieldIcon(value: String, onClear: () -> Unit) {
+    if (value.isNotEmpty()) {
+        IconButton(onClick = onClear) {
+            Icon(
+                Icons.Rounded.Close,
+                contentDescription = "Clear",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
             )
         }
     }

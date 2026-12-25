@@ -1,6 +1,7 @@
 package com.collegemanager.app.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -18,12 +19,15 @@ import com.collegemanager.app.ui.components.appAnimateItem
 import com.collegemanager.app.ui.components.EmptyState
 import com.collegemanager.app.ui.components.OverflowAction
 import com.collegemanager.app.ui.components.ScreenScaffold
+import com.collegemanager.app.ui.components.LocalScreenHeaderInset
+import com.collegemanager.app.ui.components.listBottomClearance
 import com.collegemanager.app.ui.components.ThemedProgress
 import java.time.LocalDate
 
 private val SafeGreen = Color(0xFF2E7D32)
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun AttendanceScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val subjects by vm.subjects.collectAsState()
     val percentages by vm.attendancePercentages.collectAsState()
@@ -50,8 +54,10 @@ fun AttendanceScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
         title = "Attendance",
         overflowActions = listOf(OverflowAction("Settings", onOpenSettings))
     ) { padding ->
+        val headerInset = LocalScreenHeaderInset.current
+        val bottomPad = listBottomClearance()
         if (subjects.isEmpty()) {
-            Box(Modifier.padding(padding)) {
+            Box(Modifier.padding(padding).padding(top = headerInset)) {
                 EmptyState(
                     title = "No subjects yet",
                     subtitle = "Add subjects and classes from the Schedule tab to track attendance."
@@ -59,8 +65,12 @@ fun AttendanceScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             }
         } else {
             LazyColumn(
-                modifier = Modifier.padding(padding).fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                modifier = Modifier.padding(padding).fillMaxSize().imeNestedScroll(),
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp,
+                    top = headerInset + 8.dp,
+                    bottom = bottomPad
+                ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {

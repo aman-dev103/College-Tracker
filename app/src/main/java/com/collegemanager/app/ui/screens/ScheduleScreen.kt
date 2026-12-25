@@ -3,6 +3,7 @@ package com.collegemanager.app.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -19,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,6 +50,8 @@ import com.collegemanager.app.ui.components.EmptyState
 import com.collegemanager.app.ui.components.ItemOverflowMenu
 import com.collegemanager.app.ui.components.OverflowAction
 import com.collegemanager.app.ui.components.ScreenScaffold
+import com.collegemanager.app.ui.components.LocalScreenHeaderInset
+import com.collegemanager.app.ui.components.listBottomClearance
 import com.collegemanager.app.ui.theme.LocalCyber
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -69,7 +73,7 @@ private fun fmt(min: Int, h24: Boolean = false): String {
 private fun dayName(dow: Int) =
     DayOfWeek.of(dow).getDisplayName(TextStyle.FULL, Locale.getDefault())
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val schedules by vm.schedules.collectAsState()
@@ -182,15 +186,25 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             }
         }
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        val headerInset = LocalScreenHeaderInset.current
+        val bottomPad = listBottomClearance()
+        LazyColumn(
+            modifier = Modifier.padding(padding).fillMaxSize().imeNestedScroll(),
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp,
+                top = headerInset + 8.dp,
+                bottom = bottomPad
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             // Segmented glass pill day picker — no boxes, sliding selection.
+            // Lives inside the list so it scrolls away under the header.
+            item {
             Surface(
                 shape = RoundedCornerShape(50),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                 border = if (LocalCyber.current) BorderStroke(1.dp, Color(0x33FFFFFF)) else null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(Modifier.padding(4.dp)) {
                     dayOrder.forEach { dow ->
@@ -235,19 +249,17 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                     }
                 }
             }
+            }
 
             if (subjects.isEmpty() && schedules.isEmpty()) {
-                EmptyState(
-                    title = "No subjects yet",
-                    subtitle = "Tap the + button to add your first subject and build your timetable."
-                )
+                item {
+                    EmptyState(
+                        title = "No subjects yet",
+                        subtitle = "Tap the + button to add your first subject and build your timetable."
+                    )
+                }
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item {
+                item {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             Text(
                                 greeting,
@@ -643,7 +655,6 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                         }
                     }
                 }
-            }
         }
     }
 
@@ -770,7 +781,9 @@ private fun SheetField(
     onValueChange: (String) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
-    singleLine: Boolean = true
+    singleLine: Boolean = true,
+    imeAction: androidx.compose.ui.text.input.ImeAction =
+        androidx.compose.ui.text.input.ImeAction.Next
 ) {
     OutlinedTextField(
         value = value,
@@ -778,6 +791,20 @@ private fun SheetField(
         label = { Text(label) },
         singleLine = singleLine,
         shape = RoundedCornerShape(14.dp),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            imeAction = imeAction
+        ),
+        trailingIcon = {
+            if (value.isNotEmpty()) {
+                IconButton(onClick = { onValueChange("") }) {
+                    Icon(
+                        Icons.Rounded.Close, contentDescription = "Clear",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        },
         modifier = modifier.fillMaxWidth()
     )
 }
@@ -867,7 +894,7 @@ fun SubjectDialog(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ClassDialog(
     subjects: List<Subject>,
@@ -900,6 +927,7 @@ fun ClassDialog(
                 .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .imeNestedScroll()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1137,7 +1165,7 @@ private fun SubjectDropdown(
 }
 
 /** Log a one-off extra / makeup class for a specific date. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ExtraClassSheet(
     subjects: List<Subject>,
@@ -1171,6 +1199,7 @@ fun ExtraClassSheet(
                 .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .imeNestedScroll()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1241,7 +1270,7 @@ fun ExtraClassSheet(
 }
 
 /** Add an exam / viva / assignment countdown event. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ExamEventSheet(
     subjects: List<Subject>,
@@ -1267,6 +1296,7 @@ fun ExamEventSheet(
                 .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .imeNestedScroll()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1314,7 +1344,7 @@ fun ExamEventSheet(
 }
 
 /** Share / import the whole timetable as an offline QR code. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TimetableQrSheet(vm: AppViewModel, onDismiss: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) } // 0 = Share, 1 = Import
@@ -1459,6 +1489,7 @@ fun TimetableQrSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                 .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .imeNestedScroll()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
