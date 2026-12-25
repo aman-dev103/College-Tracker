@@ -15,6 +15,8 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 DailyReminderScheduler.scheduleAll(context)
                 AutoMuteScheduler.sync(context)
+            } catch (e: Exception) {
+                // Never let a receiver crash the process.
             } finally {
                 pending.finish()
             }

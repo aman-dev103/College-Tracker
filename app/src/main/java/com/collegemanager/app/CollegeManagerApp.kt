@@ -21,9 +21,12 @@ class CollegeManagerApp : Application() {
         super.onCreate()
         AppSettings.init(this)
         // (Re)schedule class reminders and auto-mute alarms on process start.
+        // Fully guarded: a notification/alarm failure must never crash first launch.
         appScope.launch {
-            DailyReminderScheduler.scheduleAll(this@CollegeManagerApp)
-            AutoMuteScheduler.sync(this@CollegeManagerApp)
+            try {
+                DailyReminderScheduler.scheduleAll(this@CollegeManagerApp)
+                AutoMuteScheduler.sync(this@CollegeManagerApp)
+            } catch (e: Exception) { /* ignore */ }
         }
     }
 }

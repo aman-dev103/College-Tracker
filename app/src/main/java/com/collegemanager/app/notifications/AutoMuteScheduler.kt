@@ -27,6 +27,12 @@ object AutoMuteScheduler {
 
     /** Rebuilds all mute/unmute alarms from the current schedules. */
     suspend fun sync(context: Context) {
+        try {
+            syncInternal(context)
+        } catch (e: Exception) { /* ignore */ }
+    }
+
+    private suspend fun syncInternal(context: Context) {
         val enabled = AppSettings.autoMute.value
         val app = context.applicationContext as CollegeManagerApp
         val schedules = app.repository.schedules.first()

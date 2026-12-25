@@ -22,6 +22,8 @@ class MuteReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 handle(context, action)
+            } catch (e: Exception) {
+                // Never let a receiver crash the process.
             } finally {
                 pending.finish()
             }

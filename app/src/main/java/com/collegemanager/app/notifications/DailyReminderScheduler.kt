@@ -41,17 +41,29 @@ object DailyReminderScheduler {
     private const val EVENING_AFTER_CLASS_BUFFER = 15
 
     fun ensureChannel(context: Context) {
-        val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                "Daily class summaries",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply { description = "Morning schedule summary and evening attendance reminder" }
-        )
+        try {
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "Daily class summaries",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply { description = "Morning schedule summary and evening attendance reminder" }
+            )
+        } catch (e: Exception) {
+            // Channel creation can throw SecurityException on API 33+ without
+            // POST_NOTIFICATIONS on some OEM builds — never let it escape.
+        }
     }
 
+    /** Public entry — scheduler failures must never crash the caller. */
     suspend fun scheduleAll(context: Context) {
+        try {
+            scheduleAllInternal(context)
+        } catch (e: Exception) { /* ignore */ }
+    }
+
+    private suspend fun scheduleAllInternal(context: Context) {
         ensureChannel(context)
         val app = context.applicationContext as com.collegemanager.app.CollegeManagerApp
         val schedules = app.repository.schedules.first()
@@ -176,7 +188,9 @@ object DailyReminderScheduler {
             }
         } catch (e: SecurityException) {
             // Exact-alarm permission revoked or OEM restriction — degrade gracefully.
-            am.set(AlarmManager.RTC_WAKEUP, atMillis, pi)
+            try {
+                am.set(AlarmManager.RTC_WAKEUP, atMillis, pi)
+            } catch (e2: Exception) { /* give up silently */ }
         }
     }
 }

@@ -21,22 +21,27 @@ class DailyReminderReceiver : BroadcastReceiver() {
         val nm = context.getSystemService(NotificationManager::class.java)
         DailyReminderScheduler.ensureChannel(context)
 
+        val canPost = Notifications.canPost(context)
         when (action) {
             DailyReminderScheduler.ACTION_MORNING -> {
                 val summary = intent.getStringExtra(DailyReminderScheduler.EXTRA_SUMMARY)
                     ?: return
                 val lines = intent.getStringExtra(DailyReminderScheduler.EXTRA_LINES)
                     ?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
-                nm.notify(NOTIF_MORNING, morningNotification(context, summary, lines))
+                if (canPost) {
+                    Notifications.notify(context, NOTIF_MORNING, morningNotification(context, summary, lines))
+                }
             }
             DailyReminderScheduler.ACTION_EVENING -> {
-                // Attendance actions need today's subjects — fetch async, then post.
-                val pending = goAsync()
-                CoroutineScope(Dispatchers.IO).launch {
-                    try {
-                        postGroupedEvening(context)
-                    } finally {
-                        pending.finish()
+                if (canPost) {
+                    // Attendance actions need today's subjects — fetch async, then post.
+                    val pending = goAsync()
+                    CoroutineScope(Dispatchers.IO).launch {
+                        try {
+                            postGroupedEvening(context)
+                        } catch (e: Exception) { /* ignore */ } finally {
+                            pending.finish()
+                        }
                     }
                 }
                 // Re-arm next day's alarms.
@@ -55,7 +60,7 @@ class DailyReminderReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 DailyReminderScheduler.scheduleAll(context)
-            } finally {
+            } catch (e: Exception) { /* ignore */ } finally {
                 pending.finish()
             }
         }
@@ -171,9 +176,10 @@ class DailyReminderReceiver : BroadcastReceiver() {
             builder.addAction(
                 attendanceAction(context, subjectId, name, false, notifId * 10 + 1, notifId)
             )
-            nm.notify(notifId, builder.build())
+            Notifications.notify(context, notifId, builder.build())
         }
-        nm.notify(
+        Notifications.notify(
+            context,
             NOTIF_EVENING_SUMMARY,
             NotificationCompat.Builder(context, DailyReminderScheduler.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_notification)
@@ -234,7 +240,7 @@ class DailyReminderReceiver : BroadcastReceiver() {
             attendanceAction(context, subjectId, name, false,
                 NOTIF_EVENING * 10 + 1, NOTIF_EVENING, remainingIds)
         )
-        nm.notify(NOTIF_EVENING, builder.build())
+        Notifications.notify(context, NOTIF_EVENING, builder.build())
     }
 
     companion object {

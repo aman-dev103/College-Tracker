@@ -180,7 +180,9 @@ private val AMOLEDDarkScheme = darkColorScheme(
     outlineVariant = Color(0xFF2A2F36)
 )
 
-private fun amoledOverrides(scheme: ColorScheme): ColorScheme = scheme.copy(
+/** Pitch-black AMOLED surfaces applied on top of any accent scheme — keeps the
+ *  user's theme color / dynamic palette for primary & accents. */
+private fun amoledSurfaces(scheme: ColorScheme): ColorScheme = scheme.copy(
     background = TrueBlack,
     surface = TrueBlack,
     surfaceDim = TrueBlack,
@@ -190,19 +192,6 @@ private fun amoledOverrides(scheme: ColorScheme): ColorScheme = scheme.copy(
     surfaceContainer = Color(0xFF1A1A1A),
     surfaceContainerHigh = Color(0xFF242424),
     surfaceContainerHighest = Color(0xFF2E2E2E),
-    // Kill Material pastels: vibrant cyan/magenta accents on AMOLED black.
-    primary = Color(0xFF00E5FF),
-    onPrimary = Color.Black,
-    primaryContainer = Color(0xFF003333),
-    onPrimaryContainer = Color(0xFF00E5FF),
-    secondary = Color(0xFFE0115F),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFF330011),
-    onSecondaryContainer = Color(0xFFFF8FB3),
-    tertiary = Color(0xFF8A2387),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFF2A0A24),
-    onTertiaryContainer = Color(0xFFD8A7FF),
     outline = Color(0xFF3A3F47),
     outlineVariant = Color(0xFF2A2F36)
 )
@@ -357,7 +346,16 @@ fun CollegeManagerTheme(
     val colorScheme = if (cyberMode) {
         cyberScheme()
     } else if (amoledBlack && darkTheme) {
-        AMOLEDDarkScheme
+        // Dark/AMOLED must honor the selected accent like Light & Dim do —
+        // previously this returned a fixed neon scheme and ignored themeColor.
+        when {
+            customSeed != null -> {
+                val raw = if (vibrantPop) boostSeed(animatedSeed) else animatedSeed
+                amoledSurfaces(schemeFromSeed(raw, dark = true))
+            }
+            seedSupported -> amoledSurfaces(dynamicDarkColorScheme(context))
+            else -> AMOLEDDarkScheme
+        }
     } else when {
         !darkTheme && customSeed == null -> LightColorScheme
         customSeed == null && seedSupported -> {
@@ -367,8 +365,8 @@ fun CollegeManagerTheme(
         }
         darkTheme -> {
             val raw = if (vibrantPop) boostSeed(animatedSeed) else animatedSeed
-            val s = schemeFromSeed(raw, dark = true)
-            if (amoledBlack) amoledOverrides(s) else s.copy(surface = DarkSurface, background = DarkSurface)
+            schemeFromSeed(raw, dark = true)
+                .copy(surface = DarkSurface, background = DarkSurface)
         }
         else -> {
             val raw = if (vibrantPop) boostSeed(animatedSeed) else animatedSeed

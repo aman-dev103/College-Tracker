@@ -45,11 +45,13 @@ class AttendanceReceiver : BroadcastReceiver() {
                 // remaining NON-summary members of the group. Test-mode safe:
                 // doesn't depend on today's schedule matching the DB.
                 kotlinx.coroutines.delay(500)
-                val remainingChildren = nm?.activeNotifications?.count {
-                    it.notification.group == GROUP_ID &&
-                        (it.notification.flags and
-                            android.app.Notification.FLAG_GROUP_SUMMARY) == 0
-                } ?: 0
+                val remainingChildren = runCatching {
+                    nm?.activeNotifications?.count {
+                        it.notification.group == GROUP_ID &&
+                            (it.notification.flags and
+                                android.app.Notification.FLAG_GROUP_SUMMARY) == 0
+                    }
+                }.getOrNull() ?: 0
                 if (remainingChildren == 0) nm?.cancel(GROUP_SUMMARY_ID)
             } finally {
                 pending.finish()
