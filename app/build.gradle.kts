@@ -13,8 +13,8 @@ android {
         applicationId = "com.collegemanager.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.10"
+        versionCode = 13
+        versionName = "1.11"
     }
 
     signingConfigs {
@@ -42,6 +42,19 @@ android {
     buildFeatures { compose = true; buildConfig = true }
 }
 
+// Force modern activity/fragment — old transitive versions (e.g. fragment
+// 1.2.x via biometric/navigation) break ActivityResultRegistry request codes
+// and crash every rememberLauncherForActivityResult call.
+configurations.all {
+    resolutionStrategy {
+        force("androidx.activity:activity:1.9.3")
+        force("androidx.activity:activity-ktx:1.9.3")
+        force("androidx.activity:activity-compose:1.9.3")
+        force("androidx.fragment:fragment:1.8.5")
+        force("androidx.fragment:fragment-ktx:1.8.5")
+    }
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
@@ -49,6 +62,9 @@ dependencies {
 
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.activity:activity-ktx:1.9.3")
+    implementation("androidx.fragment:fragment:1.8.5")
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
