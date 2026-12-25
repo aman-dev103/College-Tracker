@@ -1,12 +1,17 @@
 package com.collegemanager.app.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -70,6 +75,7 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val finalMax by AppSettings.predictorFinalMax.collectAsState()
     val totalMax = Grading.totalMax(finalMax)
     val haptics = LocalHapticFeedback.current
+    var showSimulator by remember { mutableStateOf(false) }
 
     val holidayDates by vm.holidayDates.collectAsState()
     // CANCELLED lectures and holiday dates never count toward percentages.
@@ -173,6 +179,14 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                     }
                 }
 
+                // ---- Attendance heatmap (GitHub-style contribution grid) ----
+                if (countedAttendance.isNotEmpty()) {
+                    item {
+                        Spacer(Modifier.height(12.dp))
+                        AttendanceHeatmap(countedAttendance)
+                    }
+                }
+
                 // ---- Mark attendance (moved from the old Attendance tab) ----
                 if (schedules.isNotEmpty()) {
                     item {
@@ -245,6 +259,38 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                         vm.markClassCancelled(cls.id, cls.subjectId, today)
                                     }) { Text("Cancelled") }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // ---- Bunk simulator ----
+                if (attendanceCounts.isNotEmpty() && schedules.isNotEmpty()) {
+                    item {
+                        Spacer(Modifier.height(12.dp))
+                        AppCard(appAnimateItem(), onClick = { showSimulator = true }) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "Bunk Simulator",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "What-if sandbox — skipping classes never touches real data",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    "Open",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
                     }
@@ -480,6 +526,360 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+
+    if (showSimulator) {
+        BunkSimulatorSheet(
+            subjects = subjects,
+            schedules = schedules,
+            attendanceCounts = attendanceCounts,
+            percentages = percentages,
+            onDismiss = { showSimulator = false }
+        )
+    }
+}
+
+// ---------- Attendance heatmap ----------
+
+private data class HeatCell(
+    val date: LocalDate?,
+    val present: Int,
+    val total: Int
+)
+
+@Composable
+private fun AttendanceHeatmap(attendance: List<com.collegemanager.app.data.Attendance>) {
+    val today = LocalDate.now()
+    var selected by remember { mutableStateOf<HeatCell?>(null) }
+
+    // Last 16 weeks (Mon-Sun columns), oldest → newest.
+    val weeks = remember(attendance) {
+        val byDate = attendance.groupBy { it.date }.mapValues { (_, list) ->
+            val p = list.count { it.status == "PRESENT" }
+            p to list.size
+        }
+        val startMonday = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+            .minusWeeks(15)
+        (0 until 16).map { w ->
+            (1..7).map { dow ->
+                val d = startMonday.plusWeeks(w.toLong()).plusDays((dow - 1).toLong())
+                val counts = byDate[d.toString()]
+                HeatCell(
+                    date = d.takeIf { !it.isAfter(today) },
+                    present = counts?.first ?: 0,
+                    total = counts?.second ?: 0
+                )
+            }
+        }
+    }
+
+    // Streak: consecutive days (walking back from today) with >= 1 present.
+    // Days with no records are neutral; a day with records but 0 present breaks it.
+    val streak = remember(attendance) {
+        val byDate = attendance.groupBy { it.date }
+        var count = 0
+        var d = today
+        while (true) {
+            val list = byDate[d.toString()]
+            if (list == null) { d = d.minusDays(1); if (d.isBefore(today.minusDays(60))) break; continue }
+            if (list.any { it.status == "PRESENT" }) { count++; d = d.minusDays(1) }
+            else break
+            if (d.isBefore(today.minusDays(60))) break
+        }
+        count
+    }
+    // Most skipped day of week.
+    val mostSkipped = remember(attendance) {
+        attendance.filter { it.status == "ABSENT" }
+            .groupBy { LocalDate.parse(it.date).dayOfWeek }
+            .maxByOrNull { it.value.size }
+            ?.key
+    }
+
+    AppCard {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                "Attendance Heatmap",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "Last 16 weeks • tap a cell for details",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(10.dp))
+            Row {
+                // Weekday letter labels aligned with each row.
+                Column(Modifier.padding(end = 4.dp)) {
+                    listOf("M", "T", "W", "T", "F", "S", "S").forEach { label ->
+                        Box(
+                            Modifier.height(17.dp).width(10.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                androidx.compose.foundation.lazy.LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    items(weeks.size) { w ->
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            weeks[w].forEach { cell ->
+                                val color = when {
+                                    cell.date == null -> Color.Transparent
+                                    cell.total == 0 -> MaterialTheme.colorScheme.surfaceVariant
+                                    cell.present == 0 -> MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                                    else -> SafeGreen.copy(
+                                        alpha = (0.25f + 0.75f * (cell.present.toFloat() / cell.total)).coerceIn(0.25f, 1f)
+                                    )
+                                }
+                                Box(
+                                    Modifier
+                                        .size(14.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(color)
+                                        .then(
+                                            if (cell.date != null && cell.total > 0)
+                                                Modifier.clickable {
+                                                    selected = cell
+                                                }
+                                            else Modifier
+                                        )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            selected?.let { cell ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "${cell.date!!.format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault()))} • ${cell.present}/${cell.total} Present",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Current streak",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "$streak day${if (streak == 1) "" else "s"}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Most skipped",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        mostSkipped?.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()) ?: "—",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ---------- Bunk simulator ----------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BunkSimulatorSheet(
+    subjects: List<com.collegemanager.app.data.Subject>,
+    schedules: List<com.collegemanager.app.data.ScheduleWithSubject>,
+    attendanceCounts: Map<Long, Pair<Int, Int>>,
+    percentages: Map<Long, Double>,
+    onDismiss: () -> Unit
+) {
+    // skipN / attendN per subject — purely in-memory simulation state.
+    val skip = remember { mutableStateMapOf<Long, Int>() }
+    val attend = remember { mutableStateMapOf<Long, Int>() }
+    val skippedDays = remember { mutableStateMapOf<Int, Boolean>() }
+    val haptics = LocalHapticFeedback.current
+
+    // Upcoming occurrences per (subjectId, dayOfWeek) in the next 14 days.
+    val upcomingByDay = remember(schedules) {
+        val today = LocalDate.now()
+        buildMap<Int, MutableMap<Long, Int>> {
+            for (offset in 0..13) {
+                val d = today.plusDays(offset.toLong())
+                val dow = d.dayOfWeek.value
+                schedules.filter { it.dayOfWeek == dow }
+                    .groupBy { it.subjectId }
+                    .forEach { (sid, list) ->
+                        val m = getOrPut(dow) { mutableMapOf() }
+                        m[sid] = (m[sid] ?: 0) + list.size
+                    }
+            }
+        }
+    }
+
+    fun simulatedPct(subjectId: Long): Double? {
+        val (p, t) = attendanceCounts[subjectId] ?: return percentages[subjectId]
+        var s = skip[subjectId] ?: 0
+        var a = attend[subjectId] ?: 0
+        skippedDays.forEach { (dow, on) ->
+            if (on) s += upcomingByDay[dow]?.get(subjectId) ?: 0
+        }
+        val denom = t + s + a
+        if (denom <= 0) return null
+        return (p + a) * 100.0 / denom
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+        modifier = Modifier.fillMaxHeight(0.92f)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Bunk Simulator",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Read-only what-if — real attendance is never changed",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    skip.clear(); attend.clear(); skippedDays.clear()
+                }) { Text("Reset") }
+            }
+            Spacer(Modifier.height(12.dp))
+
+            Text("Skip entire days", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (1..7).forEach { dow ->
+                    val on = skippedDays[dow] == true
+                    FilterChip(
+                        selected = on,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            skippedDays[dow] = !on
+                        },
+                        label = {
+                            Text(
+                                java.time.DayOfWeek.of(dow)
+                                    .getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault())
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+
+            subjects.filter { attendanceCounts.containsKey(it.id) }.forEach { subject ->
+                val before = percentages[subject.id]
+                val after = simulatedPct(subject.id)
+                val belowTarget = after != null && after < 75.0
+                AppCard(Modifier.padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    subject.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "${before?.let { "%.1f%%".format(it) } ?: "—"} → " +
+                                        (after?.let { "%.1f%%".format(it) } ?: "—"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (belowTarget) MaterialTheme.colorScheme.error
+                                        else MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (belowTarget) {
+                                Text(
+                                    "Below 75%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Skip", style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.weight(1f))
+                            Stepper(
+                                value = skip[subject.id] ?: 0,
+                                onMinus = { skip[subject.id] = ((skip[subject.id] ?: 0) - 1).coerceAtLeast(0) },
+                                onPlus = { skip[subject.id] = (skip[subject.id] ?: 0) + 1 }
+                            )
+                            Spacer(Modifier.width(16.dp))
+                            Text("Attend", style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.weight(1f))
+                            Stepper(
+                                value = attend[subject.id] ?: 0,
+                                onMinus = { attend[subject.id] = ((attend[subject.id] ?: 0) - 1).coerceAtLeast(0) },
+                                onPlus = { attend[subject.id] = (attend[subject.id] ?: 0) + 1 }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Stepper(value: Int, onMinus: () -> Unit, onPlus: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onMinus() }) {
+            Text("−", style = MaterialTheme.typography.titleLarge)
+        }
+        Text(
+            "$value",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.width(24.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        IconButton(onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onPlus() }) {
+            Text("+", style = MaterialTheme.typography.titleLarge)
         }
     }
 }
