@@ -16,8 +16,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -406,9 +409,16 @@ fun AppNav(vm: AppViewModel) {
         // Child screens own their top inset; only the bottom bar needs padding.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            // Terminal mode has no bottom bar — nav lives in a top tab row instead,
-            // so it can't collide with system swipe gestures.
-            if (!LocalTerminalMode.current) {
+            // Bottom bar only on the 5 top-level tabs — hidden (animated) on
+            // Settings/About/Help and any other sub-screen. Terminal mode has
+            // no bottom bar at all (top tab row instead).
+            val topLevelRoutes = tabs.map { it.route }
+            AnimatedVisibility(
+                visible = !LocalTerminalMode.current &&
+                    currentRoute in topLevelRoutes,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut()
+            ) {
                 val cyber = LocalCyber.current
                 // Floating glass dock in Cyber mode; standard bar otherwise.
                 val barShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
