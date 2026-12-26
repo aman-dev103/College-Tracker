@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.*
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.*
@@ -43,7 +46,7 @@ private val WheelItemHeight = 44.dp
 private val WheelVisibleItems = 3
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val subjects by vm.subjects.collectAsState()
     val marksBySubject by vm.marksBySubject.collectAsState()
@@ -182,38 +185,6 @@ fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                 }
             }
 
-            // ---- Finish semester ----
-            if (currentSem < 8) {
-                item {
-                    Spacer(Modifier.height(12.dp))
-                    AppCard(appAnimateItem()) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text(
-                                "Semester ${currentSem} complete?",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                "Archive your SGPA, wipe the timetable, and start Sem ${currentSem + 1} fresh.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Button(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    finishDialog = true
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text("Finish Semester → Sem ${currentSem + 1}")
-                            }
-                        }
-                    }
-                }
-            }
-
             // ---- Prior semester inputs ----
             item {
                 Spacer(Modifier.height(12.dp))
@@ -246,6 +217,54 @@ fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                     )
                 }
             }
+
+            // ---- Finish semester (destructive — pinned to the very bottom so it
+            // can't be tapped by accident) ----
+            if (currentSem < 8) {
+                item {
+                    Spacer(Modifier.height(12.dp))
+                    AppCard(appAnimateItem()) {
+                        Column(Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Rounded.Warning,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Finish Semester ${currentSem}?",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Ends the current term & clears all subjects, timetable classes, " +
+                                    "attendance records and marks — then starts Sem ${currentSem + 1} fresh.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Button(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    finishDialog = true
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error
+                                )
+                            ) {
+                                Text("Finish Semester → Sem ${currentSem + 1}", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -254,65 +273,158 @@ fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
         val liveCredits = live?.second?.takeIf { it > 0 } ?: 20
         var sgpaText by remember { mutableStateOf("%.2f".format(liveSgpa)) }
         var creditsText by remember { mutableStateOf(liveCredits.toString()) }
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { finishDialog = false },
-            title = { Text("Finish Semester $currentSem?") },
-            text = {
-                Column {
-                    Text(
-                        "This archives Sem $currentSem's SGPA into your CGPA history, " +
-                            "clears all subjects, classes, attendance and marks, " +
-                            "then moves you to Sem ${currentSem + 1}.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = sgpaText,
-                        onValueChange = {
-                            if (it.length <= 5 && it.all { c -> c.isDigit() || c == '.' }) sgpaText = it
-                        },
-                        label = { Text("Final SGPA (0–10)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next
-                        ),
-                        trailingIcon = { ClearFieldIcon(sgpaText) { sgpaText = "" } },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = creditsText,
-                        onValueChange = {
-                            if (it.length <= 3 && it.all { c -> c.isDigit() }) creditsText = it
-                        },
-                        label = { Text("Credits") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Done
-                        ),
-                        trailingIcon = { ClearFieldIcon(creditsText) { creditsText = "" } },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val sgpa = sgpaText.toDoubleOrNull()?.coerceIn(0.0, 10.0) ?: return@TextButton
-                    val credits = (creditsText.toIntOrNull() ?: 20).coerceIn(1, 60)
-                    vm.finishSemester(sgpa, credits) { sem ->
-                        finishDialog = false
-                        android.widget.Toast.makeText(
-                            context,
-                            "Sem $sem archived! Welcome to Sem ${sem + 1}.",
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            dragHandle = { BottomSheetDefaults.DragHandle() }
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Warning header
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(26.dp)
+                        )
                     }
-                }) { Text("Archive & Continue") }
-            },
-            dismissButton = {
-                TextButton(onClick = { finishDialog = false }) { Text("Cancel") }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            "Finish Semester ${currentSem}?",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Text(
+                            "This cannot be undone.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // What gets wiped
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        listOf(
+                            "All current subjects",
+                            "Weekly timetable classes",
+                            "Attendance records",
+                            "Marks & attendance streaks"
+                        ).forEach { item ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Warning,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    item,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    "Sem $currentSem's final SGPA & credits are archived into your CGPA " +
+                        "history first, then you move to Sem ${currentSem + 1}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = sgpaText,
+                    onValueChange = {
+                        if (it.length <= 5 && it.all { c -> c.isDigit() || c == '.' }) sgpaText = it
+                    },
+                    label = { Text("Final SGPA (0–10)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next
+                    ),
+                    trailingIcon = { ClearFieldIcon(sgpaText) { sgpaText = "" } },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = creditsText,
+                    onValueChange = {
+                        if (it.length <= 3 && it.all { c -> c.isDigit() }) creditsText = it
+                    },
+                    label = { Text("Credits") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number, imeAction = ImeAction.Done
+                    ),
+                    trailingIcon = { ClearFieldIcon(creditsText) { creditsText = "" } },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { finishDialog = false },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Cancel", fontWeight = FontWeight.SemiBold) }
+                    Button(
+                        onClick = {
+                            val sgpa = sgpaText.toDoubleOrNull()?.coerceIn(0.0, 10.0)
+                                ?: return@Button
+                            val credits = (creditsText.toIntOrNull() ?: 20).coerceIn(1, 60)
+                            vm.finishSemester(sgpa, credits) { sem ->
+                                finishDialog = false
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Sem $sem archived! Welcome to Sem ${sem + 1}.",
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error
+                        )
+                    ) {
+                        Text("Yes, Finish & Clear", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
-        )
+        }
     }
 }
 

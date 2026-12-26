@@ -105,7 +105,7 @@ object AppSettings {
     private lateinit var store: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _themeMode = kotlinx.coroutines.flow.MutableStateFlow(THEME_SYSTEM)
+    private val _themeMode = kotlinx.coroutines.flow.MutableStateFlow(THEME_CYBER)
     val themeMode: StateFlow<Int> = _themeMode
 
     private val _accentArgb = kotlinx.coroutines.flow.MutableStateFlow(ACCENT_DYNAMIC)
@@ -161,8 +161,8 @@ object AppSettings {
         store = appContext.appDataStore
         migrateLegacy(appContext)
         scope.launch {
-            store.data.map { it[KEY_THEME_MODE] ?: THEME_SYSTEM }
-                .stateIn(scope, SharingStarted.Eagerly, THEME_SYSTEM)
+            store.data.map { it[KEY_THEME_MODE] ?: THEME_CYBER }
+                .stateIn(scope, SharingStarted.Eagerly, THEME_CYBER)
                 .collect { _themeMode.value = it }
         }
         scope.launch {
@@ -308,7 +308,7 @@ object AppSettings {
         scope.launch {
             store.edit { p ->
                 if (p[KEY_THEME_MODE] == null) {
-                    p[KEY_THEME_MODE] = legacy.getInt("theme_mode", THEME_SYSTEM)
+                    p[KEY_THEME_MODE] = legacy.getInt("theme_mode", THEME_CYBER)
                 }
                 if (p[KEY_ACCENT] == null) {
                     p[KEY_ACCENT] = when (legacy.getString("accent", "dynamic")) {
@@ -499,7 +499,7 @@ object AppSettings {
         scope.launch {
             store.edit { it.clear() }
         }
-        _themeMode.value = THEME_SYSTEM
+        _themeMode.value = THEME_CYBER
         _accentArgb.value = ACCENT_DYNAMIC
         _vibrantPop.value = false
         _appIcon.value = ICON_DEFAULT

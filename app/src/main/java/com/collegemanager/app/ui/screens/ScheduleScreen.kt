@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -179,8 +180,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                         onClick = {
                             fabMenu = false
                             showQrSheet = true
-                        },
-                        enabled = subjects.isNotEmpty()
+                        }
                     )
                 }
             }
@@ -718,7 +718,13 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
 
     // Offline QR timetable sharing sheet.
     if (showQrSheet) {
-        TimetableQrSheet(vm = vm, onDismiss = { showQrSheet = false })
+        TimetableQrSheet(
+            vm = vm,
+            onDismiss = { showQrSheet = false },
+            // Fresh installs have nothing to share — land them on Import so they
+            // can scan a friend's timetable immediately.
+            startOnImport = subjects.isEmpty()
+        )
     }
 
     // Exam / viva / assignment countdown sheet.
@@ -1343,8 +1349,12 @@ fun ExamEventSheet(
 /** Share / import the whole timetable as an offline QR code. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun TimetableQrSheet(vm: AppViewModel, onDismiss: () -> Unit) {
-    var tab by remember { mutableIntStateOf(0) } // 0 = Share, 1 = Import
+fun TimetableQrSheet(
+    vm: AppViewModel,
+    onDismiss: () -> Unit,
+    startOnImport: Boolean = false
+) {
+    var tab by remember { mutableIntStateOf(if (startOnImport) 1 else 0) } // 0 = Share, 1 = Import
     var payload by remember { mutableStateOf<String?>(null) }
     var qrError by remember { mutableStateOf<String?>(null) }
     var scanned by remember {
@@ -1503,6 +1513,34 @@ fun TimetableQrSheet(vm: AppViewModel, onDismiss: () -> Unit) {
             if (tab == 0) {
                 val subs by vm.subjects.collectAsState()
                 val scheds by vm.schedules.collectAsState()
+                if (subs.isEmpty()) {
+                    // Nothing to encode yet — point users at the Import tab.
+                    AppCard {
+                        Column(
+                            Modifier.fillMaxWidth().padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                Icons.Rounded.QrCode2,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                "Add at least one subject to generate a shareable QR code",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            OutlinedButton(
+                                onClick = { tab = 1 },
+                                shape = RoundedCornerShape(14.dp)
+                            ) { Text("Scan a friend's QR instead") }
+                        }
+                    }
+                } else {
                 Text(
                     "${subs.size} Subjects • ${scheds.size} Weekly Classes",
                     style = MaterialTheme.typography.bodyMedium,
@@ -1541,6 +1579,7 @@ fun TimetableQrSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
                 }
             } else {
                 if (scanned == null) {
