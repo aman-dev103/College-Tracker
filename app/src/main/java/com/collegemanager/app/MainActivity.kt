@@ -84,11 +84,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -499,27 +496,17 @@ fun AppNav(vm: AppViewModel) {
     }
 
     // YouTube-style chrome auto-hide: one nested-scroll connection drives the
-    // top bar, bottom bar, AND the system status bar — all via GPU translation /
-    // window insets so there is zero layout jump. Compose reports NEGATIVE
-    // delta when scrolling down the list (finger swiping up) and POSITIVE when
+    // top bar and bottom bar via GPU translation — zero layout jump. The system
+    // status bar stays visible 100% of the time. Compose reports NEGATIVE delta
+    // when scrolling down the list (finger swiping up) and POSITIVE when
     // scrolling back up. onPostFling snaps bars to fully open/closed; everything
     // resets on every route change.
-    val view = LocalView.current
-    val insetsController = remember(view) {
-        WindowInsetsControllerCompat((view.context as Activity).window, view).apply {
-            systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
-    }
     val density = LocalDensity.current
-    val statusBarThresholdPx = with(density) { 16.dp.toPx() }
-    val statusBarHidden = remember { mutableStateOf(false) }
-    val statusBarDragAccum = remember { mutableFloatStateOf(0f) }
     val bottomBarHeightPx = remember { mutableFloatStateOf(0f) }
     val bottomBarOffsetPx = remember { mutableFloatStateOf(0f) }
     val topBarOffsetPx = remember { mutableFloatStateOf(0f) }
-    // statusBarsIgnoringVisibility: stable height even while the system bar is
-    // hidden — hiding/showing it must never resize our layout.
+    // statusBarsIgnoringVisibility: stable height even if system-bar visibility
+    // ever changes — it must never resize our layout.
     val topBarHeightPx = with(density) {
         WindowInsets.statusBarsIgnoringVisibility
             .asPaddingValues().calculateTopPadding().toPx() + 64.dp.toPx()
@@ -539,23 +526,6 @@ fun AppNav(vm: AppViewModel) {
                 }
                 topBarOffsetPx.floatValue =
                     (topBarOffsetPx.floatValue - delta).coerceIn(0f, topBarHeightPx)
-
-                // System status bar: ~16dp of accumulated drag before toggling
-                // so tiny jitters never flicker it.
-                statusBarDragAccum.floatValue += delta
-                if (!statusBarHidden.value &&
-                    statusBarDragAccum.floatValue < -statusBarThresholdPx
-                ) {
-                    statusBarHidden.value = true
-                    statusBarDragAccum.floatValue = 0f
-                    insetsController.hide(WindowInsetsCompat.Type.statusBars())
-                } else if (statusBarHidden.value &&
-                    statusBarDragAccum.floatValue > statusBarThresholdPx
-                ) {
-                    statusBarHidden.value = false
-                    statusBarDragAccum.floatValue = 0f
-                    insetsController.show(WindowInsetsCompat.Type.statusBars())
-                }
                 return Offset.Zero
             }
 
@@ -588,11 +558,6 @@ fun AppNav(vm: AppViewModel) {
     LaunchedEffect(currentRoute) {
         animate(bottomBarOffsetPx.floatValue, 0f) { v, _ -> bottomBarOffsetPx.floatValue = v }
         animate(topBarOffsetPx.floatValue, 0f) { v, _ -> topBarOffsetPx.floatValue = v }
-        if (statusBarHidden.value) {
-            statusBarHidden.value = false
-            insetsController.show(WindowInsetsCompat.Type.statusBars())
-        }
-        statusBarDragAccum.floatValue = 0f
     }
 
     val cyberBackdrop = LocalCyber.current

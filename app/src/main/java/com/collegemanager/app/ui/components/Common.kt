@@ -236,7 +236,7 @@ fun ScreenScaffold(
             Box(Modifier.fillMaxSize()) {
                 content(PaddingValues(bottom = padding.calculateBottomPadding()))
                 Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    color = MaterialTheme.colorScheme.background,
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer { translationY = -topBarOffset.floatValue }
