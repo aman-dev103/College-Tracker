@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -392,14 +393,17 @@ fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                 )
 
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
                         onClick = { finishDialog = false },
-                        modifier = Modifier.weight(1f).height(48.dp),
-                        shape = RoundedCornerShape(14.dp)
-                    ) { Text("Cancel", fontWeight = FontWeight.SemiBold) }
+                        modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
+                    ) { Text("Cancel", fontWeight = FontWeight.SemiBold, maxLines = 1) }
                     Button(
                         onClick = {
                             val sgpa = sgpaText.toDoubleOrNull()?.coerceIn(0.0, 10.0)
@@ -414,13 +418,20 @@ fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                 ).show()
                             }
                         },
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier.weight(1.3f).heightIn(min = 50.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.error
-                        )
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
                     ) {
-                        Text("Yes, Finish & Clear", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Finish & Clear",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
