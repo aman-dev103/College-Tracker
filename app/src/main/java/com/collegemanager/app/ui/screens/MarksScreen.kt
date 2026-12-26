@@ -1,14 +1,11 @@
 package com.collegemanager.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -32,15 +30,12 @@ import com.collegemanager.app.data.Subject
 import com.collegemanager.app.domain.Grading
 import com.collegemanager.app.settings.AppSettings
 import com.collegemanager.app.ui.AppViewModel
-import com.collegemanager.app.ui.components.NumberWheelPair
 import com.collegemanager.app.ui.components.AppCard
-import com.collegemanager.app.ui.components.appAnimateItem
 import com.collegemanager.app.ui.components.EmptyState
 import com.collegemanager.app.ui.components.OverflowAction
 import com.collegemanager.app.ui.components.ScreenScaffold
 import com.collegemanager.app.ui.components.LocalScreenHeaderInset
 import com.collegemanager.app.ui.components.listBottomClearance
-import com.collegemanager.app.ui.theme.LocalMotion
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -51,7 +46,6 @@ fun MarksScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val finalMax by AppSettings.predictorFinalMax.collectAsState()
     val combined = marksStructure == AppSettings.MARKS_COMBINED
     val direct = marksStructure == AppSettings.MARKS_DIRECT
-    val contentSizeSpec = LocalMotion.current.contentSize
     var editing by remember { mutableStateOf<Subject?>(null) }
     var expandedId by remember { mutableStateOf<Long?>(null) }
     val haptics = LocalHapticFeedback.current
@@ -103,7 +97,11 @@ fun MarksScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                         }
                     }
                     AppCard(
-                        modifier = appAnimateItem(),
+                        // No animateItem placement + no internal animateContentSize:
+                        // the single AnimatedVisibility below owns the size change
+                        // so siblings track the expanding card in exact lockstep.
+                        modifier = Modifier.clipToBounds(),
+                        animateSize = false,
                         onClick = { expandedId = if (expanded) null else subject.id }
                     ) {
                         Column(Modifier.padding(16.dp)) {
@@ -143,10 +141,18 @@ fun MarksScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
 
                             AnimatedVisibility(
                                 visible = expanded,
-                                enter = expandVertically(contentSizeSpec),
-                                exit = shrinkVertically(contentSizeSpec)
+                                enter = androidx.compose.animation.expandVertically(
+                                    androidx.compose.animation.core.tween(220)
+                                ) + androidx.compose.animation.fadeIn(
+                                    androidx.compose.animation.core.tween(180)
+                                ),
+                                exit = androidx.compose.animation.shrinkVertically(
+                                    androidx.compose.animation.core.tween(200)
+                                ) + androidx.compose.animation.fadeOut(
+                                    androidx.compose.animation.core.tween(150)
+                                )
                             ) {
-                                Column {
+                                Column(Modifier.clipToBounds()) {
                                     Spacer(Modifier.height(8.dp))
                                     HorizontalDivider()
                                     Spacer(Modifier.height(8.dp))
@@ -277,11 +283,18 @@ fun MarksDialog(
     // actually scrolled so untouched fields stay -1 instead of saving 0.
     var touched by remember { mutableStateOf(setOf<String>()) }
 
-    fun parse(v: Int, max: Int) = v.coerceIn(0, max)
+    fun parse(v: Int, max: Int) = if (v < 0) -1 else v.coerceIn(0, max)
     fun field(key: String, v: Int, max: Int, existingVal: Int) =
-        if (key in touched || existingVal >= 0) parse(v, max) else -1
+        if (key in touched || existingVal >= 0 || v < 0) parse(v, max) else -1
 
     var expandedSection by remember { mutableStateOf<String?>(null) }
+
+    /** Quick preset chips scaled to each component's max. */
+    fun presetsFor(max: Int) = listOf(
+        "Pass" to (max * 0.4f).toInt().coerceAtLeast(1),
+        "Avg" to kotlin.math.round(max * 0.65f).toInt().coerceAtLeast(1),
+        "Full" to max
+    )
 
     @Composable
     fun MarksWheelSection(
@@ -289,8 +302,11 @@ fun MarksDialog(
         label: String,
         value: Int,
         max: Int,
+        existingVal: Int,
         onChange: (Int) -> Unit
     ) {
+        // Entered = explicitly set (touched) or already saved; -1 stays "not entered".
+        val entered = value >= 0 && (key in touched || existingVal >= 0)
         Column {
             Row(
                 Modifier
@@ -305,10 +321,10 @@ fun MarksDialog(
                 Text(label, style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f))
                 Text(
-                    "$value/$max",
+                    if (entered) "$value/$max" else "not entered",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (value > max) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.primary
+                    color = if (entered) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Icon(
                     if (expandedSection == key) Icons.Default.ExpandLess
@@ -319,29 +335,53 @@ fun MarksDialog(
             }
             androidx.compose.animation.AnimatedVisibility(
                 visible = expandedSection == key,
-                enter = androidx.compose.animation.expandVertically(),
-                exit = androidx.compose.animation.shrinkVertically()
+                enter = androidx.compose.animation.expandVertically(
+                    androidx.compose.animation.core.tween(200)
+                ) + androidx.compose.animation.fadeIn(
+                    androidx.compose.animation.core.tween(160)
+                ),
+                exit = androidx.compose.animation.shrinkVertically(
+                    androidx.compose.animation.core.tween(180)
+                ) + androidx.compose.animation.fadeOut(
+                    androidx.compose.animation.core.tween(140)
+                )
             ) {
-                // Strictly fixed height: wheels know their bounds instantly and
-                // the parent animation only clips the reveal — zero relayout churn.
-                Box(Modifier.height(160.dp)) {
-                    NumberWheelPair(
-                        value = value,
+                Column(Modifier.padding(bottom = 8.dp)) {
+                    com.collegemanager.app.ui.components.FluidMarksScrubBar(
+                        value = if (value < 0) 0 else value,
                         maxValue = max,
                         onValueChange = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             touched = touched + key
                             onChange(it)
-                        }
+                        },
+                        label = "",
+                        suffix = "/ $max",
+                        presets = presetsFor(max)
                     )
+                    if (entered) {
+                        TextButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                touched = touched + key
+                                onChange(-1)
+                            },
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text(
+                                "Not Entered",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    } else {
+                        Text(
+                            "Drag the bar or tap a preset — saved as not entered until you do.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-            }
-            if (value > max) {
-                Text(
-                    "Max $max — reduce the tens digit",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
             }
             HorizontalDivider()
         }
@@ -356,19 +396,24 @@ fun MarksDialog(
                 .imeNestedScroll()) {
                 if (direct) {
                     MarksWheelSection("direct", "Total Marks (out of 100)",
-                        if (directTotal < 0) 0 else directTotal, 100) { directTotal = it }
+                        if (directTotal < 0) 0 else directTotal, 100,
+                        existing?.directTotal ?: -1) { directTotal = it }
                 } else {
                 if (combined) {
                     MarksWheelSection("internals", "Internals (max 40)",
-                        internals, Marks.MAX_INTERNALS_COMBINED) { internals = it }
+                        internals, Marks.MAX_INTERNALS_COMBINED,
+                        existing?.internalsCombined ?: -1) { internals = it }
                 } else {
-                    MarksWheelSection("ct1", "CT1 (max 15)", ct1, Marks.MAX_CT1) { ct1 = it }
-                    MarksWheelSection("ct2", "CT2 (max 15)", ct2, Marks.MAX_CT2) { ct2 = it }
+                    MarksWheelSection("ct1", "CT1 (max 15)", ct1, Marks.MAX_CT1,
+                        existing?.ct1 ?: -1) { ct1 = it }
+                    MarksWheelSection("ct2", "CT2 (max 15)", ct2, Marks.MAX_CT2,
+                        existing?.ct2 ?: -1) { ct2 = it }
                     MarksWheelSection("ia", "Internal Assessment (max 10)",
-                        ia, Marks.MAX_INTERNAL) { ia = it }
+                        ia, Marks.MAX_INTERNAL,
+                        existing?.internalAssessment ?: -1) { ia = it }
                 }
                 MarksWheelSection("final", "Final Exam (max $finalMax)",
-                    fin, finalMax) { fin = it }
+                    fin, finalMax, existing?.finalExam ?: -1) { fin = it }
                 }
             }
         },

@@ -16,8 +16,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
-import com.collegemanager.app.ui.components.NumberWheel
-import com.collegemanager.app.ui.components.NumberWheelPair
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -26,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
@@ -192,6 +191,9 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
 
     var showExtraSheet by remember { mutableStateOf(false) }
     var showExamSheet by remember { mutableStateOf(false) }
+    var editingExam by remember {
+        mutableStateOf<com.collegemanager.app.data.ExamEvent?>(null)
+    }
     var showQrSheet by remember { mutableStateOf(false) }
     var pendingDeleteExtra by remember { mutableStateOf<com.collegemanager.app.data.ExtraClassWithSubject?>(null) }
     // Per-day entrance state is created inside itemsIndexed (keyed by
@@ -599,16 +601,34 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                         }
                                         AppCard(
                                             modifier = Modifier.width(150.dp).clickable {
-                                                requestDelete("\"${ev.title}\"") { vm.deleteExamEvent(ev.id) }
+                                                editingExam = ev
+                                                showExamSheet = true
                                             }
                                         ) {
                                             Column(Modifier.padding(10.dp)) {
-                                                Text(
-                                                    ev.title,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 1
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        ev.title,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Icon(
+                                                        Icons.Rounded.DeleteOutline,
+                                                        contentDescription = "Delete event",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier
+                                                            .size(16.dp)
+                                                            .clickable {
+                                                                requestDelete("\"${ev.title}\"") {
+                                                                    vm.deleteExamEvent(ev.id)
+                                                                }
+                                                            }
+                                                    )
+                                                }
                                                 if (ev.subjectName.isNotBlank()) {
                                                     Text(
                                                         ev.subjectName,
@@ -1040,16 +1060,30 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
         )
     }
 
-    // Exam / viva / assignment countdown sheet.
+    // Exam / viva / assignment countdown sheet (add or edit).
     if (showExamSheet) {
         ExamEventSheet(
             subjects = subjects,
-            onDismiss = { showExamSheet = false },
-            onConfirm = { title, subjectName, date, type ->
-                vm.addExamEvent(title, subjectName,
-                    date.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                    type)
+            existingEvents = examEvents,
+            editing = editingExam,
+            onDismiss = {
                 showExamSheet = false
+                editingExam = null
+            },
+            onConfirm = { title, subjectName, date, type ->
+                val millis = date.atStartOfDay(java.time.ZoneId.systemDefault())
+                    .toInstant().toEpochMilli()
+                val ev = editingExam
+                if (ev != null) {
+                    vm.updateExamEvent(
+                        ev.copy(title = title, subjectName = subjectName,
+                            dateMillis = millis, type = type)
+                    )
+                } else {
+                    vm.addExamEvent(title, subjectName, millis, type)
+                }
+                showExamSheet = false
+                editingExam = null
             }
         )
     }
@@ -1347,7 +1381,7 @@ fun ClassDialog(
     }
 }
 
-/** Hour wheel (0-23) + minute dual-wheel (tens 0-5, ones 0-9) row. */
+/** Hour + minute scrub bars (integer-only, shared FluidMarksScrubBar). */
 @Composable
 private fun TimeWheelRow(
     label: String,
@@ -1359,29 +1393,27 @@ private fun TimeWheelRow(
     val haptics = LocalHapticFeedback.current
     Column {
         Text(label, style = MaterialTheme.typography.labelLarge)
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            NumberWheel(
-                value = hour,
-                range = 0..23,
-                onValueChange = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onHour(it)
-                }
-            )
-            Text(":", style = MaterialTheme.typography.titleLarge)
-            NumberWheelPair(
-                value = minute,
-                maxValue = 59,
-                tensRange = 0..5,
-                onValueChange = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onMinute(it)
-                }
-            )
-        }
+        com.collegemanager.app.ui.components.FluidMarksScrubBar(
+            value = hour,
+            maxValue = 23,
+            onValueChange = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onHour(it)
+            },
+            label = "Hour",
+            suffix = ":%02d".format(minute)
+        )
+        Spacer(Modifier.height(8.dp))
+        com.collegemanager.app.ui.components.FluidMarksScrubBar(
+            value = minute,
+            maxValue = 59,
+            onValueChange = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onMinute(it)
+            },
+            label = "Minute",
+            suffix = ""
+        )
     }
 }
 
@@ -1591,13 +1623,30 @@ fun ExtraClassSheet(
 @Composable
 fun ExamEventSheet(
     subjects: List<Subject>,
+    existingEvents: List<com.collegemanager.app.data.ExamEvent> = emptyList(),
+    editing: com.collegemanager.app.data.ExamEvent? = null,
     onDismiss: () -> Unit,
     onConfirm: (title: String, subjectName: String, date: LocalDate, type: String) -> Unit
 ) {
-    var title by remember { mutableStateOf("") }
-    var subjectId by remember { mutableLongStateOf(0L) }
-    var date by remember { mutableStateOf(LocalDate.now().plusDays(7)) }
-    var type by remember { mutableStateOf("EXAM") }
+    var title by remember { mutableStateOf(editing?.title ?: "") }
+    var subjectId by remember {
+        mutableLongStateOf(
+            editing?.let { e -> subjects.firstOrNull { it.name == e.subjectName }?.id ?: 0L }
+                ?: 0L
+        )
+    }
+    var date by remember {
+        mutableStateOf(
+            editing?.let {
+                java.time.LocalDate.ofInstant(
+                    java.time.Instant.ofEpochMilli(it.dateMillis),
+                    java.time.ZoneId.systemDefault()
+                )
+            } ?: LocalDate.now().plusDays(7)
+        )
+    }
+    var type by remember { mutableStateOf(editing?.type ?: "EXAM") }
+    var duplicateError by remember { mutableStateOf(false) }
     val types = listOf("EXAM", "VIVA", "ASSIGNMENT")
 
     ModalBottomSheet(
@@ -1618,21 +1667,30 @@ fun ExamEventSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                "Add Exam / Event",
+                if (editing != null) "Edit Exam / Event" else "Add Exam / Event",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
-            SheetField(title, { title = it }, "Title (e.g. DSA Mid-Sem)")
+            SheetField(title, {
+                title = it
+                duplicateError = false
+            }, "Title (e.g. DSA Mid-Sem)")
             if (subjects.isNotEmpty()) {
                 SubjectDropdown(subjects, subjectId) { subjectId = it }
             }
-            SheetDateField(date) { date = it }
+            SheetDateField(date) {
+                date = it
+                duplicateError = false
+            }
             Text("Type", style = MaterialTheme.typography.labelLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 types.forEach { t ->
                     FilterChip(
                         selected = type == t,
-                        onClick = { type = t },
+                        onClick = {
+                            type = t
+                            duplicateError = false
+                        },
                         label = {
                             Text(
                                 t.lowercase().replaceFirstChar { it.uppercase() },
@@ -1646,13 +1704,32 @@ fun ExamEventSheet(
                     )
                 }
             }
+            if (duplicateError) {
+                Text(
+                    "This event is already scheduled for this date.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             Spacer(Modifier.height(4.dp))
             SheetActions(
                 onCancel = onDismiss,
                 saveEnabled = title.isNotBlank(),
                 onSave = {
-                    val subjectName = subjects.firstOrNull { it.id == subjectId }?.name ?: ""
-                    onConfirm(title.trim(), subjectName, date, type)
+                    val trimmed = title.trim()
+                    val millis = date.atStartOfDay(java.time.ZoneId.systemDefault())
+                        .toInstant().toEpochMilli()
+                    val clash = existingEvents.any {
+                        it.id != editing?.id &&
+                            it.title.trim().equals(trimmed, ignoreCase = true) &&
+                            it.dateMillis == millis
+                    }
+                    if (clash) {
+                        duplicateError = true
+                    } else {
+                        val subjectName = subjects.firstOrNull { it.id == subjectId }?.name ?: ""
+                        onConfirm(trimmed, subjectName, date, type)
+                    }
                 }
             )
         }

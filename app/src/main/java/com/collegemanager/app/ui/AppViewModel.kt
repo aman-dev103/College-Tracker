@@ -199,6 +199,10 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         viewModelScope.launch { repository.deleteExamEvent(id) }
     }
 
+    fun updateExamEvent(event: com.collegemanager.app.data.ExamEvent) {
+        viewModelScope.launch { repository.addExamEvent(event) }
+    }
+
     fun predict(targetCgpa: Double): Grading.CgpaResult =
         Grading.predict(targetCgpa, subjects.value, marksList.value)
 

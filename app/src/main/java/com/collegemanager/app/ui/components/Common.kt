@@ -112,6 +112,7 @@ fun AppCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    animateSize: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val vibrant = LocalVibrantPop.current
@@ -137,7 +138,7 @@ fun AppCard(
         }
     } else Modifier
     val animatedModifier = modifier
-        .animateContentSize(contentSizeSpec)
+        .then(if (animateSize) Modifier.animateContentSize(contentSizeSpec) else Modifier)
         .then(longPressModifier)
         .then(
             if (cyber) Modifier.border(1.dp, CyberBorderBrush, shape) else Modifier

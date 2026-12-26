@@ -57,23 +57,23 @@ fun PredictorScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     ) { padding ->
         val headerInset = LocalScreenHeaderInset.current
         val bottomPad = listBottomClearance()
-        if (result.predictions.isEmpty()) {
-            Box(Modifier.padding(padding).padding(top = headerInset)) {
-                EmptyState(
-                    title = "Nothing to predict yet",
-                    subtitle = "Enter marks for your subjects in the Marks tab to see how many final-exam marks you need."
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.padding(padding).fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = 16.dp, end = 16.dp,
-                    top = headerInset + 8.dp,
-                    bottom = bottomPad
-                ),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+        LazyColumn(
+            modifier = Modifier.padding(padding).fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp,
+                top = headerInset + 8.dp,
+                bottom = bottomPad
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (result.predictions.isEmpty()) {
+                item {
+                    EmptyState(
+                        title = "Nothing to predict yet",
+                        subtitle = "Enter marks for your subjects in the Marks tab to see how many final-exam marks you need."
+                    )
+                }
+            } else {
                 item {
                     AppCard {
                         Column(Modifier.padding(16.dp)) {
@@ -155,6 +155,131 @@ fun PredictorScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                         }
                     }
                 }
+            }
+
+            // ---- Standalone CGPA sandbox — fully isolated, never persisted ----
+            item { ExperimentSandbox() }
+        }
+    }
+}
+
+/** One editable sandbox row: optional label + grade point + credits. */
+private class SandboxRow {
+    var label by mutableStateOf("")
+    var gp by mutableStateOf("")
+    var credits by mutableStateOf("")
+}
+
+/**
+ * "Experiment CGPA" playground: live Σ(gp·credits)/Σ(credits) over throwaway
+ * rows only. Strictly isolated — writes nothing to Room or settings.
+ */
+@Composable
+private fun ExperimentSandbox() {
+    val rows = remember { mutableStateListOf(SandboxRow()) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+
+    // Recompute on every keystroke — trivial math, no need to offload.
+    var sumGpCr = 0.0
+    var sumCr = 0
+    rows.forEach { r ->
+        val gp = r.gp.toDoubleOrNull()
+        val cr = r.credits.toIntOrNull()
+        if (gp != null && cr != null && cr > 0 && gp in 0.0..10.0) {
+            sumGpCr += gp * cr
+            sumCr += cr
+        }
+    }
+    val sandboxCgpa = if (sumCr > 0) sumGpCr / sumCr else null
+
+    AppCard {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                "Experiment CGPA (Sandbox)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "Isolated playground — never affects saved subjects, marks, SGPA, or official CGPA.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(10.dp))
+
+            rows.forEachIndexed { index, row ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = row.label,
+                        onValueChange = { row.label = it.take(24) },
+                        label = { Text("Subject ${index + 1}") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1.5f)
+                    )
+                    OutlinedTextField(
+                        value = row.gp,
+                        onValueChange = {
+                            row.gp = it.filter { c -> c.isDigit() || c == '.' }
+                                .take(4)
+                        },
+                        label = { Text("GP") },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                        ),
+                        modifier = Modifier.weight(0.8f)
+                    )
+                    OutlinedTextField(
+                        value = row.credits,
+                        onValueChange = { row.credits = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Cr") },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                        ),
+                        modifier = Modifier.weight(0.7f)
+                    )
+                    IconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
+                            )
+                            rows.removeAt(index)
+                        }
+                    ) {
+                        Text(
+                            "×",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AssistChip(
+                    onClick = {
+                        haptics.performHapticFeedback(
+                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
+                        )
+                        rows.add(SandboxRow())
+                    },
+                    label = { Text("+ Add Subject", fontWeight = FontWeight.Bold) }
+                )
+                Text(
+                    if (sandboxCgpa != null) "Experiment CGPA: %.2f".format(sandboxCgpa)
+                    else "Enter grade points (0–10) and credits",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (sandboxCgpa != null) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
