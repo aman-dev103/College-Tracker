@@ -57,6 +57,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.CompositionLocalProvider
@@ -107,6 +108,7 @@ import com.collegemanager.app.ui.screens.MarksScreen
 import com.collegemanager.app.ui.screens.PredictorScreen
 import com.collegemanager.app.ui.screens.ScheduleScreen
 import com.collegemanager.app.ui.screens.SettingsScreen
+import com.collegemanager.app.ui.screens.SoftwareUpdateScreen
 import com.collegemanager.app.ui.screens.StatsScreen
 import com.collegemanager.app.ui.components.LocalOpenAbout
 import com.collegemanager.app.ui.components.LocalOpenHelp
@@ -116,6 +118,7 @@ import com.collegemanager.app.ui.theme.LocalMotion
 import com.collegemanager.app.ui.theme.CyberBackdrop
 import com.collegemanager.app.ui.theme.CyberBorderBrush
 import com.collegemanager.app.ui.theme.LocalCyber
+import com.collegemanager.app.updater.AppUpdater
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -407,6 +410,27 @@ fun AppNav(vm: AppViewModel) {
                     showPermSetup = false
                     AppSettings.setPromptedPermissions(true)
                 }) { Text("Not now") }
+            }
+        )
+    }
+
+    // Software update: throttled auto-check on launch + one-time prompt sheet.
+    val updatePrompt by AppUpdater.promptRequest.collectAsState()
+    LaunchedEffect(Unit) {
+        try { AppUpdater.maybeAutoCheck(context) } catch (e: Exception) { }
+    }
+    updatePrompt?.let { tag ->
+        UpdatePromptSheet(
+            versionTag = tag,
+            onUpdateNow = {
+                AppUpdater.dismissPrompt()
+                navController.navigate("software_update") { launchSingleTop = true }
+            },
+            onLater = { AppUpdater.dismissPrompt() },
+            onSkip = {
+                AppSettings.setUpdateSkippedVersion(tag.trimStart('v', 'V'))
+                AppUpdater.clearPendingUpdate()
+                AppUpdater.dismissPrompt()
             }
         )
     }
@@ -708,7 +732,15 @@ fun AppNav(vm: AppViewModel) {
                 SettingsScreen(vm, onBack = { navController.popBackStack() })
             }
             composable("about") {
-                AboutScreen(onBack = { navController.popBackStack() })
+                AboutScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenUpdate = {
+                        navController.navigate("software_update") { launchSingleTop = true }
+                    }
+                )
+            }
+            composable("software_update") {
+                SoftwareUpdateScreen(onBack = { navController.popBackStack() })
             }
             composable("help") {
                 HelpFeedbackScreen(onBack = { navController.popBackStack() })
@@ -718,6 +750,82 @@ fun AppNav(vm: AppViewModel) {
         }
     }
     }
+    }
+}
+
+/** One-time "update available" sheet raised by the throttled auto-check. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UpdatePromptSheet(
+    versionTag: String,
+    onUpdateNow: () -> Unit,
+    onLater: () -> Unit,
+    onSkip: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onLater,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        "Update available",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "College Tracker $versionTag is ready to install",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Button(
+                onClick = onUpdateNow,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(24.dp)
+            ) { Text("Update Now", fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = onLater,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                shape = RoundedCornerShape(24.dp)
+            ) { Text("Later", fontWeight = FontWeight.SemiBold) }
+            TextButton(
+                onClick = onSkip,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    "Skip this version",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 

@@ -13,9 +13,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WifiOff
@@ -29,17 +29,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import com.collegemanager.app.BuildConfig
+import com.collegemanager.app.ui.components.AppCard
 import com.collegemanager.app.updater.AppUpdater
 import com.collegemanager.app.ui.theme.LocalCyber
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun AboutScreen(onBack: () -> Unit) {
+fun AboutScreen(onBack: () -> Unit, onOpenUpdate: () -> Unit = {}) {
     val context = LocalContext.current
     val cyber = LocalCyber.current
-    val scope = rememberCoroutineScope()
     val updateState by AppUpdater.state.collectAsState()
 
     Scaffold(
@@ -50,7 +49,10 @@ fun AboutScreen(onBack: () -> Unit) {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
+                // Stable height even while the system status bar auto-hides —
+                // prevents the header (and logo below it) from jumping/clipping.
+                windowInsets = WindowInsets.statusBarsIgnoringVisibility
             )
         }
     ) { padding ->
@@ -59,7 +61,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 .padding(padding)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // App icon badge
@@ -200,213 +202,49 @@ fun AboutScreen(onBack: () -> Unit) {
 
             Spacer(Modifier.height(20.dp))
 
-            // App Updates card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                )
+            // Software Update entry row — opens the dedicated update screen.
+            AppCard(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenUpdate)
             ) {
-                Column(Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             Icons.Rounded.SystemUpdate,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(20.dp)
                         )
-                        Spacer(Modifier.width(10.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            "App Updates",
+                            "Software Update",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
+                            fontWeight = FontWeight.SemiBold
                         )
-                        UpdateStatusPill(updateState)
+                        Text(
+                            updateStatusLabel(updateState),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = updateStatusColor(updateState)
+                        )
                     }
-                    Spacer(Modifier.height(14.dp))
-                    when (val s = updateState) {
-                        is AppUpdater.UpdateState.Available -> {
-                            val sizeLabel = formatBytes(s.sizeBytes)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                                ) {
-                                    Text(
-                                        "v${BuildConfig.VERSION_NAME} → v${s.version}",
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                                ) {
-                                    Text(
-                                        sizeLabel,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                            if (s.notes.isNotBlank()) {
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    "What's New",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                ChangelogNotes(s.notes)
-                            }
-                            Spacer(Modifier.height(14.dp))
-                            UpdateActionButton(
-                                text = "Download Update • $sizeLabel",
-                                onClick = { scope.launch { AppUpdater.download(context, s) } }
-                            )
-                        }
-                        is AppUpdater.UpdateState.Downloading -> {
-                            val total = if (s.totalBytes > 1) s.totalBytes else 0L
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "Downloading update…",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    "${(s.progress * 100).toInt()}%",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            LinearProgressIndicator(
-                                progress = { s.progress },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(50)),
-                                color = if (cyber) Color(0xFF38BDF8)
-                                else MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                buildString {
-                                    append(formatBytes(s.downloadedBytes))
-                                    if (total > 0) append(" / ${formatBytes(total)}")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            UpdateActionButton(
-                                text = "Downloading… ${(s.progress * 100).toInt()}%",
-                                onClick = {},
-                                enabled = false
-                            )
-                        }
-                        AppUpdater.UpdateState.ReadyToInstall -> {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Rounded.VerifiedUser,
-                                    contentDescription = null,
-                                    tint = Color(0xFF34D399),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    "Download complete — ready to install",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF34D399)
-                                )
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            UpdateActionButton(
-                                text = "Install Update",
-                                onClick = {
-                                    if (!AppUpdater.install(context)) {
-                                        android.widget.Toast.makeText(
-                                            context,
-                                            "No package installer found",
-                                            android.widget.Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                                }
-                            )
-                        }
-                        is AppUpdater.UpdateState.Error -> {
-                            Text(
-                                s.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            UpdateActionButton(
-                                text = "Retry Check",
-                                onClick = { scope.launch { AppUpdater.checkForUpdates() } },
-                                filled = false
-                            )
-                        }
-                        AppUpdater.UpdateState.Checking -> {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    "Checking for updates…",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            UpdateActionButton(
-                                text = "Checking…",
-                                onClick = {},
-                                enabled = false
-                            )
-                        }
-                        AppUpdater.UpdateState.UpToDate -> {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Rounded.VerifiedUser,
-                                    contentDescription = null,
-                                    tint = Color(0xFF34D399),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    "You're on the latest version",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF34D399)
-                                )
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            UpdateActionButton(
-                                text = "Check again",
-                                onClick = { scope.launch { AppUpdater.checkForUpdates() } },
-                                filled = false
-                            )
-                        }
-                        AppUpdater.UpdateState.Idle -> {
-                            UpdateActionButton(
-                                text = "Check for Updates",
-                                onClick = { scope.launch { AppUpdater.checkForUpdates() } }
-                            )
-                        }
-                    }
+                    Icon(
+                        Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
 
@@ -459,121 +297,27 @@ fun AboutScreen(onBack: () -> Unit) {
     }
 }
 
-private fun formatBytes(bytes: Long): String = when {
-    bytes <= 0 -> "0 KB"
-    bytes < 1024 * 1024 -> "${(bytes / 1024f).toInt().coerceAtLeast(1)} KB"
-    else -> "%.1f MB".format(bytes / (1024f * 1024f))
+/** Short status line shown under the Software Update entry row. */
+private fun updateStatusLabel(state: AppUpdater.UpdateState): String = when (state) {
+    is AppUpdater.UpdateState.Available -> "Update available • v${state.version}"
+    AppUpdater.UpdateState.UpToDate -> "Up to date"
+    is AppUpdater.UpdateState.Downloading ->
+        "Downloading… ${(state.progress * 100).toInt()}%"
+    AppUpdater.UpdateState.ReadyToInstall -> "Ready to install"
+    AppUpdater.UpdateState.Verifying -> "Verifying package…"
+    AppUpdater.UpdateState.Checking -> "Checking for updates…"
+    is AppUpdater.UpdateState.Error -> "Update check failed"
+    AppUpdater.UpdateState.Idle -> "Check for updates"
 }
 
-/** Crisp status pill shown in the updates-card header for every update state. */
 @Composable
-private fun UpdateStatusPill(state: AppUpdater.UpdateState) {
-    val (label, fg) = when (state) {
-        is AppUpdater.UpdateState.Available ->
-            "v${BuildConfig.VERSION_NAME} → v${state.version}" to MaterialTheme.colorScheme.primary
-        is AppUpdater.UpdateState.Downloading ->
-            "${(state.progress * 100).toInt()}%" to MaterialTheme.colorScheme.primary
-        AppUpdater.UpdateState.ReadyToInstall ->
-            "Ready" to Color(0xFF34D399)
-        AppUpdater.UpdateState.UpToDate ->
-            "Up to date" to Color(0xFF34D399)
-        is AppUpdater.UpdateState.Error ->
-            "Error" to MaterialTheme.colorScheme.error
-        AppUpdater.UpdateState.Checking ->
-            "Checking…" to MaterialTheme.colorScheme.primary
-        AppUpdater.UpdateState.Idle ->
-            "v${BuildConfig.VERSION_NAME}" to MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = fg.copy(alpha = 0.12f)
-    ) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = fg,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1
-        )
-    }
-}
-
-/** Renders release notes: `-`/`*`/`•` lines become indented bullet rows. */
-@Composable
-private fun ChangelogNotes(notes: String) {
-    val lines = notes.lineSequence()
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-        .take(12)
-        .toList()
-    if (lines.isEmpty()) return
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)
-    ) {
-        Column(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            lines.forEach { raw ->
-                val isBullet = raw.startsWith("-") || raw.startsWith("*") || raw.startsWith("•")
-                val text = raw.trimStart('-', '*', '•').trim()
-                if (text.isEmpty()) return@forEach
-                if (isBullet) {
-                    Row(verticalAlignment = Alignment.Top) {
-                        Text(
-                            "•",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 1.dp, end = 8.dp)
-                        )
-                        Text(
-                            text,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                } else {
-                    Text(
-                        text,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Full-width pill action button used by every updates state. */
-@Composable
-private fun UpdateActionButton(
-    text: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    filled: Boolean = true
-) {
-    val shape = RoundedCornerShape(24.dp)
-    if (filled) {
-        Button(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = shape
-        ) {
-            Text(text, fontWeight = FontWeight.Bold)
-        }
-    } else {
-        OutlinedButton(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = shape
-        ) {
-            Text(text, fontWeight = FontWeight.SemiBold)
-        }
-    }
+private fun updateStatusColor(state: AppUpdater.UpdateState): Color = when (state) {
+    is AppUpdater.UpdateState.Available -> MaterialTheme.colorScheme.primary
+    AppUpdater.UpdateState.UpToDate,
+    AppUpdater.UpdateState.ReadyToInstall -> Color(0xFF34D399)
+    is AppUpdater.UpdateState.Downloading -> MaterialTheme.colorScheme.primary
+    AppUpdater.UpdateState.Verifying,
+    AppUpdater.UpdateState.Checking -> MaterialTheme.colorScheme.onSurfaceVariant
+    is AppUpdater.UpdateState.Error -> MaterialTheme.colorScheme.error
+    AppUpdater.UpdateState.Idle -> MaterialTheme.colorScheme.onSurfaceVariant
 }

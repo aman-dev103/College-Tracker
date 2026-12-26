@@ -28,5 +28,11 @@ class CollegeManagerApp : Application() {
                 AutoMuteScheduler.sync(this@CollegeManagerApp)
             } catch (e: Exception) { /* ignore */ }
         }
+        // Remove leftover update APKs so old downloads never waste storage.
+        appScope.launch(Dispatchers.IO) {
+            try {
+                com.collegemanager.app.updater.AppUpdater.cleanupOldApks(this@CollegeManagerApp)
+            } catch (e: Exception) { /* ignore */ }
+        }
     }
 }

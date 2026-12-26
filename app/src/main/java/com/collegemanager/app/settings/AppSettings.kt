@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -93,6 +94,10 @@ object AppSettings {
     private val KEY_FESTIVAL = booleanPreferencesKey("festival_greetings")
     private val KEY_CONFIRM_DELETE = booleanPreferencesKey("confirm_before_delete")
     private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+    private val KEY_UPDATE_AUTO_CHECK = booleanPreferencesKey("update_auto_check")
+    private val KEY_UPDATE_WIFI_ONLY = booleanPreferencesKey("update_wifi_only")
+    private val KEY_UPDATE_LAST_CHECK = longPreferencesKey("update_last_check")
+    private val KEY_UPDATE_SKIPPED = stringPreferencesKey("update_skipped_version")
 
     /** Per-item visual customization persisted as a JSON map in DataStore. */
     data class ItemStyle(
@@ -298,6 +303,26 @@ object AppSettings {
                 .stateIn(scope, SharingStarted.Eagerly, false)
                 .collect { _keepScreenOn.value = it }
         }
+        scope.launch {
+            store.data.map { it[KEY_UPDATE_AUTO_CHECK] ?: true }
+                .stateIn(scope, SharingStarted.Eagerly, true)
+                .collect { _updateAutoCheck.value = it }
+        }
+        scope.launch {
+            store.data.map { it[KEY_UPDATE_WIFI_ONLY] ?: false }
+                .stateIn(scope, SharingStarted.Eagerly, false)
+                .collect { _updateWifiOnly.value = it }
+        }
+        scope.launch {
+            store.data.map { it[KEY_UPDATE_LAST_CHECK] ?: 0L }
+                .stateIn(scope, SharingStarted.Eagerly, 0L)
+                .collect { _updateLastCheck.value = it }
+        }
+        scope.launch {
+            store.data.map { it[KEY_UPDATE_SKIPPED] ?: "" }
+                .stateIn(scope, SharingStarted.Eagerly, "")
+                .collect { _updateSkippedVersion.value = it }
+        }
     }
 
     /** One-time migration from the previous SharedPreferences store. */
@@ -454,6 +479,18 @@ object AppSettings {
     private val _keepScreenOn = kotlinx.coroutines.flow.MutableStateFlow(false)
     val keepScreenOn: StateFlow<Boolean> = _keepScreenOn
 
+    private val _updateAutoCheck = kotlinx.coroutines.flow.MutableStateFlow(true)
+    val updateAutoCheck: StateFlow<Boolean> = _updateAutoCheck
+
+    private val _updateWifiOnly = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val updateWifiOnly: StateFlow<Boolean> = _updateWifiOnly
+
+    private val _updateLastCheck = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val updateLastCheck: StateFlow<Long> = _updateLastCheck
+
+    private val _updateSkippedVersion = kotlinx.coroutines.flow.MutableStateFlow("")
+    val updateSkippedVersion: StateFlow<String> = _updateSkippedVersion
+
     fun setCurrentSemester(sem: Int) {
         _currentSemester.value = sem.coerceIn(1, 8)
         scope.launch { store.edit { it[KEY_CURRENT_SEMESTER] = _currentSemester.value } }
@@ -494,6 +531,29 @@ object AppSettings {
         scope.launch { store.edit { it[KEY_KEEP_SCREEN_ON] = enabled } }
     }
 
+    fun setUpdateAutoCheck(enabled: Boolean) {
+        _updateAutoCheck.value = enabled
+        scope.launch { store.edit { it[KEY_UPDATE_AUTO_CHECK] = enabled } }
+    }
+
+    fun setUpdateWifiOnly(enabled: Boolean) {
+        _updateWifiOnly.value = enabled
+        scope.launch { store.edit { it[KEY_UPDATE_WIFI_ONLY] = enabled } }
+    }
+
+    /** Records that an update check just ran (epoch millis). */
+    fun markUpdateChecked(atMillis: Long = System.currentTimeMillis()) {
+        _updateLastCheck.value = atMillis
+        if (::store.isInitialized) {
+            scope.launch { store.edit { it[KEY_UPDATE_LAST_CHECK] = atMillis } }
+        }
+    }
+
+    fun setUpdateSkippedVersion(tag: String) {
+        _updateSkippedVersion.value = tag
+        scope.launch { store.edit { it[KEY_UPDATE_SKIPPED] = tag } }
+    }
+
     /** Wipes every preference back to factory defaults (data tables untouched). */
     fun resetToDefaults() {
         scope.launch {
@@ -524,6 +584,10 @@ object AppSettings {
         _festivalGreetings.value = true
         _confirmBeforeDelete.value = true
         _keepScreenOn.value = false
+        _updateAutoCheck.value = true
+        _updateWifiOnly.value = false
+        _updateLastCheck.value = 0L
+        _updateSkippedVersion.value = ""
     }
 
 }

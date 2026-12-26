@@ -49,6 +49,7 @@ import com.collegemanager.app.ui.theme.CyberBorderBrush
 import com.collegemanager.app.ui.theme.LocalCyber
 import com.collegemanager.app.ui.theme.LocalMotion
 import com.collegemanager.app.ui.theme.LocalVibrantPop
+import com.collegemanager.app.updater.AppUpdater
 
 /** Opens the About screen — provided by the nav host, consumed by the menu. */
 val LocalOpenAbout = compositionLocalOf<(() -> Unit)?> { null }
@@ -384,6 +385,7 @@ fun ProfileSheetMenu(actions: List<OverflowAction>) {
     var donateOpen by remember { mutableStateOf(false) }
     val openAbout = LocalOpenAbout.current
     val openHelp = LocalOpenHelp.current
+    val pendingUpdate by AppUpdater.pendingUpdateVersion.collectAsState()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     // Icon tilts 45° (grid → diamond) while the menu is open; stiff spring snap.
     val iconRotation by androidx.compose.animation.core.animateFloatAsState(
@@ -492,6 +494,15 @@ fun ProfileSheetMenu(actions: List<OverflowAction>) {
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.bodyMedium
                     )
+                    if (label == "About" && pendingUpdate != null) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier
+                                .size(8.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
                 }
             }
         }
