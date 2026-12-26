@@ -10,6 +10,7 @@ import androidx.glance.appwidget.updateAll
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 class AppRepository(private val db: AppDatabase, private val context: Context) {
@@ -24,6 +25,7 @@ class AppRepository(private val db: AppDatabase, private val context: Context) {
     val semesters: Flow<List<SemesterRecord>> = db.semesterDao().getAll()
     val holidayDates: Flow<Set<String>> =
         db.holidayDao().getAllDates().map { it.toSet() }
+            .flowOn(kotlinx.coroutines.Dispatchers.Default)
     val extraClasses: Flow<List<ExtraClassWithSubject>> = db.extraClassDao().getAllWithSubject()
     val examEvents: Flow<List<ExamEvent>> = db.examEventDao().getAll()
 
@@ -405,6 +407,7 @@ class AppRepository(private val db: AppDatabase, private val context: Context) {
         return com.collegemanager.app.updater.QrCodec.encodePayload(json.toString())
     }
 
+    @androidx.compose.runtime.Immutable
     data class QrTimetable(
         val subjects: List<Triple<String, String, Int>>, // name, professor, credits
         val schedules: List<org.json.JSONObject>          // raw slot objects

@@ -97,6 +97,7 @@ object Grading {
         }
     }
 
+    @androidx.compose.runtime.Immutable
     data class SubjectPrediction(
         val subject: Subject,
         val marks: Marks,
@@ -109,6 +110,7 @@ object Grading {
         val isDirect: Boolean = false
     )
 
+    @androidx.compose.runtime.Immutable
     data class CgpaResult(
         val cgpa: Double,
         val totalCredits: Int,

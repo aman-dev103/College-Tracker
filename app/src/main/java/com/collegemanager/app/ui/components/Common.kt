@@ -81,6 +81,7 @@ val LocalTopBarScrollOffset = compositionLocalOf<MutableFloatState> {
 fun listBottomClearance(): Dp =
     240.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+@androidx.compose.runtime.Immutable
 data class OverflowAction(val label: String, val onClick: () -> Unit)
 
 /** LazyColumn item animation driven by the active motion spec (spring or standard). */

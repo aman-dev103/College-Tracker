@@ -729,15 +729,16 @@ fun AppNav(vm: AppViewModel) {
             composable(Tab.Marks.route) { MarksScreen(vm, openSettings) }
             composable(Tab.Predictor.route) { PredictorScreen(vm, openSettings) }
             composable("settings") {
-                SettingsScreen(vm, onBack = { navController.popBackStack() })
-            }
-            composable("about") {
-                AboutScreen(
+                SettingsScreen(
+                    vm,
                     onBack = { navController.popBackStack() },
                     onOpenUpdate = {
                         navController.navigate("software_update") { launchSingleTop = true }
                     }
                 )
+            }
+            composable("about") {
+                AboutScreen(onBack = { navController.popBackStack() })
             }
             composable("software_update") {
                 SoftwareUpdateScreen(onBack = { navController.popBackStack() })

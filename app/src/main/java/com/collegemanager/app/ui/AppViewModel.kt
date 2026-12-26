@@ -8,8 +8,10 @@ import com.collegemanager.app.data.Marks
 import com.collegemanager.app.data.ScheduleWithSubject
 import com.collegemanager.app.data.Subject
 import com.collegemanager.app.domain.Grading
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -28,6 +30,7 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
     val attendancePercentages: StateFlow<Map<Long, Double>> = repository.attendancePercentages
         .map { list -> list.associate { it.subjectId to it.percentage } }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val marksList: StateFlow<List<Marks>> = repository.marks
@@ -35,6 +38,7 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
     val marksBySubject: StateFlow<Map<Long, Marks>> = marksList
         .map { it.associateBy { m -> m.subjectId } }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val semesters: StateFlow<List<com.collegemanager.app.data.SemesterRecord>> =

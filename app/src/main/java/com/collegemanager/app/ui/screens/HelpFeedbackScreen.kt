@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.collegemanager.app.BuildConfig
 
+@androidx.compose.runtime.Immutable
 private data class FAQ(val question: String, val answer: String)
 
 private val FAQS = listOf(

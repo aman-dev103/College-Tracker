@@ -54,7 +54,9 @@ import com.collegemanager.app.ui.components.ScreenScaffold
 import com.collegemanager.app.ui.components.LocalScreenHeaderInset
 import com.collegemanager.app.ui.components.listBottomClearance
 import com.collegemanager.app.ui.theme.LocalCyber
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -1546,14 +1548,17 @@ fun TimetableQrSheet(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                val bmp = payload?.let {
-                    remember(it) {
-                        runCatching {
-                            com.collegemanager.app.updater.QrCodec.qrBitmap(it)
-                        }.getOrNull()
+                // ZXing encode off the main thread — keeps sheet open jank-free.
+                val bmp by produceState<android.graphics.Bitmap?>(null, payload) {
+                    value = payload?.let { p ->
+                        withContext(Dispatchers.Default) {
+                            runCatching {
+                                com.collegemanager.app.updater.QrCodec.qrBitmap(p)
+                            }.getOrNull()
+                        }
                     }
                 }
-                if (bmp != null) {
+                bmp?.let { qrBmp ->
                     androidx.compose.foundation.layout.Box(
                         Modifier
                             .fillMaxWidth()
@@ -1563,7 +1568,7 @@ fun TimetableQrSheet(
                         contentAlignment = Alignment.Center
                     ) {
                         androidx.compose.foundation.Image(
-                            bitmap = bmp.asImageBitmap(),
+                            bitmap = qrBmp.asImageBitmap(),
                             contentDescription = "Timetable QR code",
                             modifier = Modifier.size(260.dp)
                         )
@@ -1573,13 +1578,11 @@ fun TimetableQrSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                } else {
-                    Text(
-                        qrError ?: "Generating QR…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                } ?: Text(
+                    qrError ?: "Generating QR…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 }
             } else {
                 if (scanned == null) {

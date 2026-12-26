@@ -65,6 +65,7 @@ interface ScheduleDao {
     suspend fun delete(id: Long)
 }
 
+@androidx.compose.runtime.Immutable
 data class ScheduleWithSubject(
     val id: Long,
     val subjectId: Long,
@@ -116,6 +117,7 @@ interface AttendanceDao {
     fun getLogWithSubject(): Flow<List<AttendanceLog>>
 }
 
+@androidx.compose.runtime.Immutable
 data class AttendanceLog(
     val id: Long,
     val subjectId: Long,
@@ -124,6 +126,7 @@ data class AttendanceLog(
     val subjectName: String
 )
 
+@androidx.compose.runtime.Immutable
 data class SubjectAttendancePct(
     val subjectId: Long,
     val percentage: Double
@@ -182,6 +185,7 @@ interface ExtraClassDao {
     suspend fun deleteAll()
 }
 
+@androidx.compose.runtime.Immutable
 data class ExtraClassWithSubject(
     val id: Long,
     val subjectId: Long,

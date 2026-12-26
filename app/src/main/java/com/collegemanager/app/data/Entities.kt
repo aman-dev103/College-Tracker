@@ -37,12 +37,14 @@ data class ClassSchedule(
 
 /** A date marked as a holiday — classes that day are dimmed and never counted. */
 @Entity(tableName = "holidays")
+@androidx.compose.runtime.Immutable
 data class Holiday(
     @PrimaryKey val date: String // ISO local date, e.g. "2026-11-06"
 )
 
 /** One-off class logged for a specific date (makeup / extra lecture). */
 @Entity(tableName = "extra_classes")
+@androidx.compose.runtime.Immutable
 data class ExtraClass(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val subjectId: Long,
@@ -55,6 +57,7 @@ data class ExtraClass(
 
 /** Countdown event shown on the Schedule screen (exam / viva / assignment). */
 @Entity(tableName = "exam_events")
+@androidx.compose.runtime.Immutable
 data class ExamEvent(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
@@ -104,6 +107,7 @@ data class Marks(
 }
 
 @Entity(tableName = "semester_records")
+@androidx.compose.runtime.Immutable
 data class SemesterRecord(
     @PrimaryKey val semesterNumber: Int, // 1 to 8
     val sgpa: Double,

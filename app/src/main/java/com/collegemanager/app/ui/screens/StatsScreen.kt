@@ -32,10 +32,13 @@ import com.collegemanager.app.ui.components.ThemedProgress
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val SafeGreen = Color(0xFF2E7D32)
 private val LogDateFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
 
+@androidx.compose.runtime.Immutable
 private data class Advice(val text: String, val color: Color)
 
 /**
@@ -82,20 +85,28 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
 
     val holidayDates by vm.holidayDates.collectAsState()
     // CANCELLED lectures and holiday dates never count toward percentages.
-    val countedAttendance = remember(attendance, holidayDates) {
-        attendance.filter { it.status != "CANCELLED" && it.date !in holidayDates }
-    }
-    val attendanceCounts = remember(countedAttendance) {
-        countedAttendance.groupBy { it.subjectId }.mapValues { (_, list) ->
-            val present = list.count { it.status == "PRESENT" }
-            present to list.size
+    // Grouping/counting runs on Dispatchers.Default — keeps composition jank-free
+    // even with a full semester of attendance rows.
+    val agg by produceState<AttendanceAgg?>(null, attendance, holidayDates) {
+        value = withContext(Dispatchers.Default) {
+            val counted = attendance.filter {
+                it.status != "CANCELLED" && it.date !in holidayDates
+            }
+            val counts = counted.groupBy { it.subjectId }.mapValues { (_, list) ->
+                val present = list.count { it.status == "PRESENT" }
+                present to list.size
+            }
+            val presentTotal = counted.count { it.status == "PRESENT" }
+            AttendanceAgg(
+                counted = counted,
+                counts = counts,
+                totals = Triple(counted.size, presentTotal, counted.size - presentTotal)
+            )
         }
     }
-    val totals = remember(countedAttendance) {
-        val present = countedAttendance.count { it.status == "PRESENT" }
-        val total = countedAttendance.size
-        Triple(total, present, total - present)
-    }
+    val countedAttendance = agg?.counted ?: emptyList()
+    val attendanceCounts = agg?.counts ?: emptyMap()
+    val totals = agg?.totals ?: Triple(0, 0, 0)
     val overallPct = remember(totals) {
         if (totals.first > 0) totals.second * 100.0 / totals.first else null
     }
@@ -107,12 +118,15 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
         attendance.filter { it.date == today }
             .associate { it.subjectId to it.status }
     }
-    val pendingToday = remember(schedules, todayAttendance, todayDow) {
-        schedules
-            .filter { it.dayOfWeek == todayDow }
-            .filter { todayAttendance[it.subjectId] == null }
-            .sortedBy { it.startMinutes }
-    }
+    // Optimistic overrides: taps update the UI instantly while Room persists
+    // asynchronously; cleared as soon as the real flow emits the write.
+    val optimisticMarks = remember { mutableStateMapOf<Long, String>() }
+    LaunchedEffect(attendance) { optimisticMarks.clear() }
+    val mergedToday = todayAttendance.toMutableMap().apply { putAll(optimisticMarks) }
+    val pendingToday = schedules
+        .filter { it.dayOfWeek == todayDow }
+        .filter { mergedToday[it.subjectId] == null }
+        .sortedBy { it.startMinutes }
 
     ScreenScaffold(
         title = "Stats",
@@ -213,10 +227,12 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                             if (pendingToday.isNotEmpty()) {
                                 TextButton(onClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    pendingToday.forEach { optimisticMarks[it.subjectId] = "PRESENT" }
                                     vm.markAllTodayAttendance(true)
                                 }) { Text("All Present") }
                                 TextButton(onClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    pendingToday.forEach { optimisticMarks[it.subjectId] = "ABSENT" }
                                     vm.markAllTodayAttendance(false)
                                 }) { Text("All Absent") }
                             }
@@ -257,14 +273,17 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                     }
                                     TextButton(onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        optimisticMarks[cls.subjectId] = "PRESENT"
                                         vm.markAttendance(cls.subjectId, cls.id, true)
                                     }) { Text("Present") }
                                     TextButton(onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        optimisticMarks[cls.subjectId] = "ABSENT"
                                         vm.markAttendance(cls.subjectId, cls.id, false)
                                     }) { Text("Absent") }
                                     TextButton(onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        optimisticMarks[cls.subjectId] = "CANCELLED"
                                         vm.markClassCancelled(cls.id, cls.subjectId, today)
                                     }) { Text("Cancelled") }
                                 }
@@ -551,6 +570,67 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
 
 // ---------- Attendance heatmap ----------
 
+@androidx.compose.runtime.Immutable
+private data class AttendanceAgg(
+    val counted: List<com.collegemanager.app.data.Attendance>,
+    val counts: Map<Long, Pair<Int, Int>>,
+    val totals: Triple<Int, Int, Int>
+)
+
+@androidx.compose.runtime.Immutable
+private data class HeatStats(
+    val weeks: List<List<HeatCell>>,
+    val streak: Int,
+    val mostSkipped: java.time.DayOfWeek?
+)
+
+/** Builds the 16-week grid, streak and most-skipped day — pure CPU work. */
+private fun buildHeatStats(
+    attendance: List<com.collegemanager.app.data.Attendance>,
+    today: LocalDate
+): HeatStats {
+    // Last 16 weeks (Mon-Sun columns), oldest → newest.
+    val byDate = attendance.groupBy { it.date }.mapValues { (_, list) ->
+        val p = list.count { it.status == "PRESENT" }
+        p to list.size
+    }
+    val startMonday = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+        .minusWeeks(15)
+    val weeks = (0 until 16).map { w ->
+        (1..7).map { dow ->
+            val d = startMonday.plusWeeks(w.toLong()).plusDays((dow - 1).toLong())
+            val counts = byDate[d.toString()]
+            HeatCell(
+                date = d.takeIf { !it.isAfter(today) },
+                present = counts?.first ?: 0,
+                total = counts?.second ?: 0
+            )
+        }
+    }
+
+    // Streak: consecutive days (walking back from today) with >= 1 present.
+    // Days with no records are neutral; a day with records but 0 present breaks it.
+    val byDateRaw = attendance.groupBy { it.date }
+    var streak = 0
+    var d = today
+    while (true) {
+        val list = byDateRaw[d.toString()]
+        if (list == null) { d = d.minusDays(1); if (d.isBefore(today.minusDays(60))) break; continue }
+        if (list.any { it.status == "PRESENT" }) { streak++; d = d.minusDays(1) }
+        else break
+        if (d.isBefore(today.minusDays(60))) break
+    }
+
+    // Most skipped day of week.
+    val mostSkipped = attendance.filter { it.status == "ABSENT" }
+        .groupBy { LocalDate.parse(it.date).dayOfWeek }
+        .maxByOrNull { it.value.size }
+        ?.key
+
+    return HeatStats(weeks, streak, mostSkipped)
+}
+
+@androidx.compose.runtime.Immutable
 private data class HeatCell(
     val date: LocalDate?,
     val present: Int,
@@ -562,49 +642,13 @@ private fun AttendanceHeatmap(attendance: List<com.collegemanager.app.data.Atten
     val today = LocalDate.now()
     var selected by remember { mutableStateOf<HeatCell?>(null) }
 
-    // Last 16 weeks (Mon-Sun columns), oldest → newest.
-    val weeks = remember(attendance) {
-        val byDate = attendance.groupBy { it.date }.mapValues { (_, list) ->
-            val p = list.count { it.status == "PRESENT" }
-            p to list.size
-        }
-        val startMonday = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
-            .minusWeeks(15)
-        (0 until 16).map { w ->
-            (1..7).map { dow ->
-                val d = startMonday.plusWeeks(w.toLong()).plusDays((dow - 1).toLong())
-                val counts = byDate[d.toString()]
-                HeatCell(
-                    date = d.takeIf { !it.isAfter(today) },
-                    present = counts?.first ?: 0,
-                    total = counts?.second ?: 0
-                )
-            }
-        }
+    // 16-week grid + streak + most-skipped built off the main thread.
+    val heatStats by produceState<HeatStats?>(null, attendance) {
+        value = withContext(Dispatchers.Default) { buildHeatStats(attendance, today) }
     }
-
-    // Streak: consecutive days (walking back from today) with >= 1 present.
-    // Days with no records are neutral; a day with records but 0 present breaks it.
-    val streak = remember(attendance) {
-        val byDate = attendance.groupBy { it.date }
-        var count = 0
-        var d = today
-        while (true) {
-            val list = byDate[d.toString()]
-            if (list == null) { d = d.minusDays(1); if (d.isBefore(today.minusDays(60))) break; continue }
-            if (list.any { it.status == "PRESENT" }) { count++; d = d.minusDays(1) }
-            else break
-            if (d.isBefore(today.minusDays(60))) break
-        }
-        count
-    }
-    // Most skipped day of week.
-    val mostSkipped = remember(attendance) {
-        attendance.filter { it.status == "ABSENT" }
-            .groupBy { LocalDate.parse(it.date).dayOfWeek }
-            .maxByOrNull { it.value.size }
-            ?.key
-    }
+    val weeks = heatStats?.weeks ?: emptyList()
+    val streak = heatStats?.streak ?: 0
+    val mostSkipped = heatStats?.mostSkipped
 
     AppCard {
         Column(Modifier.padding(16.dp)) {
