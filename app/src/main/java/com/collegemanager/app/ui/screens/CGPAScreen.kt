@@ -137,8 +137,8 @@ fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Text(
-                                    historicalCgpa?.let { "%.2f".format(it) } ?: "—",
+                                com.collegemanager.app.ui.components.RollingNumberText(
+                                    text = historicalCgpa?.let { "%.2f".format(it) } ?: "—",
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -150,8 +150,8 @@ fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Text(
-                                    live?.first?.let { "%.2f".format(it) } ?: "—",
+                                com.collegemanager.app.ui.components.RollingNumberText(
+                                    text = live?.first?.let { "%.2f".format(it) } ?: "—",
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.secondary
@@ -168,8 +168,8 @@ fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f)
                             )
-                            Text(
-                                projected?.let { "%.2f".format(it) } ?: "—",
+                            com.collegemanager.app.ui.components.RollingNumberText(
+                                text = projected?.let { "%.2f".format(it) } ?: "—",
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary

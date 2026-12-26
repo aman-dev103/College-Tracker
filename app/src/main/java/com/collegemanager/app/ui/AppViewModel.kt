@@ -152,6 +152,18 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         }
     }
 
+    /** Restores a previous attendance state after an undo (null = no record). */
+    fun undoAttendanceMark(subjectId: Long, scheduleId: Long, date: String, previousStatus: String?) {
+        viewModelScope.launch {
+            when (previousStatus) {
+                null -> repository.clearAttendance(subjectId, date)
+                "PRESENT" -> repository.markAttendance(scheduleId, subjectId, date, true)
+                "ABSENT" -> repository.markAttendance(scheduleId, subjectId, date, false)
+                "CANCELLED" -> repository.markClassCancelled(scheduleId, subjectId, date)
+            }
+        }
+    }
+
     fun toggleHoliday(date: String) {
         viewModelScope.launch { repository.toggleHoliday(date) }
     }

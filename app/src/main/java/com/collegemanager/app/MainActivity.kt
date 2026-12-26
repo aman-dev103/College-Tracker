@@ -641,9 +641,29 @@ fun AppNav(vm: AppViewModel) {
                             }
                         },
                         icon = {
+                            val isSel = currentRoute == tab.route
+                            // Micro-bounce (1.0 → 1.15 → 1.0) on the newly selected tab.
+                            val iconPop = remember { androidx.compose.animation.core.Animatable(1f) }
+                            var firstSel by remember { mutableStateOf(true) }
+                            LaunchedEffect(isSel) {
+                                if (isSel && !firstSel) {
+                                    iconPop.snapTo(1.15f)
+                                    iconPop.animateTo(
+                                        1f,
+                                        androidx.compose.animation.core.spring(
+                                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy
+                                        )
+                                    )
+                                }
+                                firstSel = false
+                            }
                             Icon(
-                                iconFor(tab, selected = currentRoute == tab.route),
-                                contentDescription = tab.label
+                                iconFor(tab, selected = isSel),
+                                contentDescription = tab.label,
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = iconPop.value
+                                    scaleY = iconPop.value
+                                }
                             )
                         },
                         label = {

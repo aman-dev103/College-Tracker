@@ -11,7 +11,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import com.collegemanager.app.ui.components.NumberWheel
 import com.collegemanager.app.ui.components.NumberWheelPair
@@ -20,8 +23,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.asImageBitmap
@@ -37,6 +46,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.collegemanager.app.data.AppRepository
 import com.collegemanager.app.data.ClassSchedule
 import com.collegemanager.app.data.ScheduleWithSubject
@@ -85,6 +95,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
 
     var fabMenu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val time24 by AppSettings.timeFormat24h.collectAsState()
     val firstDay by AppSettings.firstDayOfWeek.collectAsState()
     val festivalOn by AppSettings.festivalGreetings.collectAsState()
@@ -110,10 +121,16 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val extraClasses by vm.extraClasses.collectAsState()
     val examEvents by vm.examEvents.collectAsState()
 
-    // The day strip selects a day-of-week; resolve it to a concrete date in the
-    // current (Monday-start) week so holidays/extras/exams map to real dates.
+    // The day strip selects a day-of-week inside a selectable Mon-Sun week;
+    // resolve it to a concrete date so holidays/extras/exams map to real dates.
+    // The month drawer can shift selectedWeekMonday to glance at other weeks.
     val todayDate = LocalDate.now()
-    val weekMonday = todayDate.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    var selectedWeekMonday by remember {
+        mutableStateOf(
+            todayDate.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        )
+    }
+    val weekMonday = selectedWeekMonday
     val selectedDate = weekMonday.plusDays((selectedDay - 1).toLong())
     val selectedDateStr = selectedDate.toString()
     val isHoliday = selectedDateStr in holidayDates
@@ -125,15 +142,59 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val dayExtras = remember(extraClasses, selectedDateStr) {
         extraClasses.filter { it.date == selectedDateStr }.sortedBy { it.startMinutes }
     }
+    // Dates that have an exam/viva/assignment — drives the amber activity dot
+    // in the day strip and the month drawer.
+    val examDates = remember(examEvents) {
+        examEvents.map {
+            LocalDate.ofInstant(
+                java.time.Instant.ofEpochMilli(it.dateMillis),
+                java.time.ZoneId.systemDefault()
+            )
+        }.toSet()
+    }
+
+    // ---- Attendance (status pills + swipe-to-mark + month-drawer dots) ----
+    val attendance by vm.attendance.collectAsState()
+    val attendanceDates = remember(attendance) { attendance.map { it.date }.toSet() }
+    val extraDates = remember(extraClasses) { extraClasses.map { it.date }.toSet() }
+    // Optimistic overrides for swipe-to-mark; cleared when Room emits.
+    val optimisticAtt = remember { mutableStateMapOf<Long, String>() }
+    LaunchedEffect(attendance) { optimisticAtt.clear() }
+    val todayStr = todayDate.toString()
+    fun attStatusFor(subjectId: Long, date: String): String? =
+        (if (date == todayStr) optimisticAtt[subjectId] else null)
+            ?: attendance.firstOrNull { it.subjectId == subjectId && it.date == date }?.status
+
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var monthDrawerOpen by remember { mutableStateOf(false) }
+    var drawerMonth by remember { mutableStateOf(java.time.YearMonth.from(todayDate)) }
+
+    fun onSwipeMark(cls: ScheduleWithSubject, present: Boolean) {
+        val prev = attendance.firstOrNull {
+            it.subjectId == cls.subjectId && it.date == todayStr
+        }?.status
+        optimisticAtt[cls.subjectId] = if (present) "PRESENT" else "ABSENT"
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        vm.markAttendance(cls.subjectId, cls.id, present)
+        scope.launch {
+            val result = snackbarHostState.showSnackbar(
+                "Marked ${if (present) "Present" else "Absent"}",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                vm.undoAttendanceMark(cls.subjectId, cls.id, todayStr, prev)
+            }
+        }
+    }
 
     var showExtraSheet by remember { mutableStateOf(false) }
     var showExamSheet by remember { mutableStateOf(false) }
     var showQrSheet by remember { mutableStateOf(false) }
     var pendingDeleteExtra by remember { mutableStateOf<com.collegemanager.app.data.ExtraClassWithSubject?>(null) }
-    // Shared entrance state: every card plays its staggered drop-in on first composition.
-    val listEntrance = remember {
-        MutableTransitionState(false).apply { targetState = true }
-    }
+    // Per-day entrance state is created inside itemsIndexed (keyed by
+    // selectedDay) so every day switch replays the stagger cascade.
 
     ScreenScaffold(
         title = "Schedule",
@@ -190,6 +251,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     ) { padding ->
         val headerInset = LocalScreenHeaderInset.current
         val bottomPad = listBottomClearance()
+        Box(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.padding(padding).fillMaxSize(),
             contentPadding = PaddingValues(
@@ -199,7 +261,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Segmented glass pill day picker — no boxes, sliding selection.
+            // Two-line day+date picker with activity dots — no boxes, spring selection.
             // Lives inside the list so it scrolls away under the header.
             item {
             Surface(
@@ -211,8 +273,39 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                 Row(Modifier.padding(4.dp)) {
                     dayOrder.forEach { dow ->
                         val isSel = selectedDay == dow
+                        val isToday = dow == todayDate.dayOfWeek.value
+                        val cellDate = weekMonday.plusDays((dow - 1).toLong())
+                        val cellDateStr = cellDate.toString()
+                        val hasClass = schedules.any { it.dayOfWeek == dow } ||
+                            extraClasses.any { it.date == cellDateStr }
+                        val hasExam = cellDate in examDates
+                        val cyber = LocalCyber.current
+                        val accent = if (cyber) Color(0xFF00E5FF)
+                            else MaterialTheme.colorScheme.primary
+                        val fill by androidx.compose.animation.animateColorAsState(
+                            targetValue = when {
+                                isSel -> accent.copy(alpha = if (cyber) 0.22f else 0.16f)
+                                isToday -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+                                else -> Color.Transparent
+                            },
+                            animationSpec = androidx.compose.animation.core.spring(
+                                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy
+                            ),
+                            label = "dayFill"
+                        )
+                        val borderColor by androidx.compose.animation.animateColorAsState(
+                            targetValue = when {
+                                isSel -> accent
+                                isToday -> MaterialTheme.colorScheme.outlineVariant
+                                else -> Color.Transparent
+                            },
+                            animationSpec = androidx.compose.animation.core.spring(
+                                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy
+                            ),
+                            label = "dayBorder"
+                        )
                         val dayScale by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (isSel) 1.22f else 1f,
+                            targetValue = if (isSel) 1.07f else 1f,
                             animationSpec = androidx.compose.animation.core.spring(
                                 dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy
                             ),
@@ -221,36 +314,116 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                         Box(
                             Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    if (isSel) {
-                                        if (androidx.compose.foundation.isSystemInDarkTheme())
-                                            Color(0xFF00E5FF)
-                                        else MaterialTheme.colorScheme.primary
-                                    } else Color.Transparent
-                                )
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(fill)
+                                .border(1.dp, borderColor, RoundedCornerShape(14.dp))
                                 .clickable {
                                     if (selectedDay != dow) {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                     selectedDay = dow
                                 }
-                                .padding(vertical = 10.dp)
+                                .padding(vertical = 8.dp, horizontal = 2.dp)
                                 .graphicsLayer { scaleX = dayScale; scaleY = dayScale },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                DayOfWeek.of(dow)
-                                    .getDisplayName(TextStyle.NARROW, Locale.getDefault()),
-                                color = if (isSel) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    DayOfWeek.of(dow)
+                                        .getDisplayName(TextStyle.SHORT, Locale.getDefault())
+                                        .uppercase(),
+                                    color = if (isSel) accent
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 9.sp,
+                                    letterSpacing = 0.5.sp,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    cellDate.dayOfMonth.toString(),
+                                    color = if (isSel) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    maxLines = 1
+                                )
+                                // Activity dots: cyan = class, amber = exam.
+                                Box(
+                                    Modifier.height(6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (hasClass) {
+                                            Box(
+                                                Modifier
+                                                    .size(4.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(accent)
+                                            )
+                                        }
+                                        if (hasExam) {
+                                            Box(
+                                                Modifier
+                                                    .size(4.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(Color(0xFFF59E0B))
+                                            )
+                                        }
+                                    }
+                                }
+                                if (isSel && isToday) {
+                                    Text(
+                                        "TODAY",
+                                        color = accent,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 7.sp,
+                                        letterSpacing = 0.5.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
+            }
+
+            // ---- Quick-peek month drawer (animated expand/collapse) ----
+            item {
+                AnimatedVisibility(
+                    visible = monthDrawerOpen,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    MonthCalendar(
+                        month = drawerMonth,
+                        today = todayDate,
+                        selectedDate = selectedDate,
+                        hasActivity = { d ->
+                            d.toString() in attendanceDates || d.toString() in extraDates
+                        },
+                        hasExam = { it in examDates },
+                        onPrevMonth = { drawerMonth = drawerMonth.minusMonths(1) },
+                        onNextMonth = { drawerMonth = drawerMonth.plusMonths(1) },
+                        onToday = {
+                            selectedWeekMonday = todayDate.with(
+                                java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)
+                            )
+                            selectedDay = todayDate.dayOfWeek.value
+                            monthDrawerOpen = false
+                        },
+                        onPick = { d ->
+                            selectedWeekMonday = d.with(
+                                java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)
+                            )
+                            selectedDay = d.dayOfWeek.value
+                            monthDrawerOpen = false
+                        }
+                    )
+                }
             }
 
             if (subjects.isEmpty() && schedules.isEmpty()) {
@@ -263,6 +436,32 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             } else {
                 item {
                         Column(Modifier.padding(vertical = 4.dp)) {
+                            // Ambient time-of-day glow: one static radial gradient
+                            // drawn once on the GPU — zero continuous animation cost.
+                            val hour = LocalTime.now().hour
+                            val glowColor = when (hour) {
+                                in 5..11 -> Color(0xFFFFB066)   // warm amber morning
+                                in 12..17 -> Color(0xFF38BDF8)  // crisp cyan afternoon
+                                else -> Color(0xFF8B5CF6)      // deep indigo/violet night
+                            }
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .drawBehind {
+                                        drawRect(
+                                            brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                                                colors = listOf(
+                                                    glowColor.copy(alpha = 0.14f),
+                                                    Color.Transparent
+                                                ),
+                                                center = androidx.compose.ui.geometry.Offset(
+                                                    size.width * 0.5f, -size.height * 0.4f
+                                                ),
+                                                radius = size.width * 0.9f
+                                            )
+                                        )
+                                    }
+                            ) {
                             Text(
                                 greeting,
                                 style = MaterialTheme.typography.displaySmall.copy(
@@ -283,12 +482,39 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                     }
                                 )
                             )
-                            Text(
-                                todayLabel,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            // Date subheader doubles as the month-drawer toggle.
+                            val chevronRot by androidx.compose.animation.core.animateFloatAsState(
+                                targetValue = if (monthDrawerOpen) 180f else 0f,
+                                animationSpec = androidx.compose.animation.core.spring(
+                                    dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy
+                                ),
+                                label = "monthChevron"
                             )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        monthDrawerOpen = !monthDrawerOpen
+                                    }
+                            ) {
+                                Text(
+                                    todayLabel,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Icon(
+                                    Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = if (monthDrawerOpen) "Hide month" else "Show month",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(start = 2.dp)
+                                        .graphicsLayer { rotationZ = chevronRot }
+                                )
+                            }
                         }
                     }
                     // ---- Exam / Viva countdown strip ----
@@ -467,13 +693,18 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                         }
                     } else {
                         itemsIndexed(dayClasses, key = { _, s -> "cls_${s.id}" }) { index, s ->
+                            // Fast day-switch cascade: replay per selectedDay with
+                            // 25ms/item stagger, 12dp upward slide + fade.
+                            val dayEntrance = remember(selectedDay) {
+                                MutableTransitionState(false).apply { targetState = true }
+                            }
                             // Staggered drop-in: 50ms per row.
                             AnimatedVisibility(
-                                visibleState = listEntrance,
-                                enter = fadeIn(tween(300, delayMillis = index * 50)) +
+                                visibleState = dayEntrance,
+                                enter = fadeIn(tween(180, delayMillis = index * 25)) +
                                     slideInVertically(
-                                        initialOffsetY = { 150 },
-                                        animationSpec = tween(400, delayMillis = index * 50)
+                                        initialOffsetY = { with(density) { 12.dp.roundToPx() } },
+                                        animationSpec = tween(220, delayMillis = index * 25)
                                     )
                             ) {
                             val style = itemStyles["cls_${s.id}"]
@@ -485,8 +716,57 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                 pct >= 75.0 -> Color(0x66FFFF00)
                                 else -> Color(0x88FF0000)
                             }
+                            // Swipe-to-mark is only meaningful for today's lecture —
+                            // attendance records are keyed by (subject, today's date).
+                            val canSwipeMark = selectedDate == todayDate
+                            val attStatus = attStatusFor(s.subjectId, selectedDateStr)
+                            val dismissState = rememberSwipeToDismissBoxState(
+                                confirmValueChange = { value ->
+                                    if (canSwipeMark) {
+                                        when (value) {
+                                            SwipeToDismissBoxValue.StartToEnd -> onSwipeMark(s, true)
+                                            SwipeToDismissBoxValue.EndToStart -> onSwipeMark(s, false)
+                                            SwipeToDismissBoxValue.Settled -> {}
+                                        }
+                                    }
+                                    // Always snap back — the card stays in the list.
+                                    false
+                                }
+                            )
+                            SwipeToDismissBox(
+                                state = dismissState,
+                                enableDismissFromStartToEnd = canSwipeMark,
+                                enableDismissFromEndToStart = canSwipeMark,
+                                gesturesEnabled = canSwipeMark,
+                                backgroundContent = {
+                                    Row(Modifier.fillMaxSize()) {
+                                        Box(
+                                            Modifier.weight(1f).fillMaxHeight()
+                                                .background(Color(0xFF16A34A).copy(alpha = 0.16f)),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Check, contentDescription = null,
+                                                tint = Color(0xFF4ADE80),
+                                                modifier = Modifier.padding(start = 20.dp).size(22.dp)
+                                            )
+                                        }
+                                        Box(
+                                            Modifier.weight(1f).fillMaxHeight()
+                                                .background(Color(0xFFDC2626).copy(alpha = 0.16f)),
+                                            contentAlignment = Alignment.CenterEnd
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Close, contentDescription = null,
+                                                tint = Color(0xFFF87171),
+                                                modifier = Modifier.padding(end = 20.dp).size(22.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            ) {
                             AppCard(
-                                appAnimateItem().then(
+                                appAnimateItem().fillMaxWidth().then(
                                     if (statusBorder != null)
                                         Modifier.border(
                                             0.5.dp, statusBorder,
@@ -547,23 +827,15 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Text(
-                                                "${fmt(s.startMinutes, time24)} – ${fmt(s.endMinutes, time24)}",
+                                                "${fmt(s.startMinutes, time24)} – ${fmt(s.endMinutes, time24)}" +
+                                                    if (s.room.isNotBlank()) " • ${s.room}" else "",
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                             )
-                                            if (s.room.isNotBlank()) {
-                                                Text(
-                                                    s.room,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(
-                                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                                                        )
-                                                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                                                )
-                                            }
+                                            Spacer(Modifier.weight(1f))
+                                            AttendanceStatusPill(attStatus)
                                         }
                                     }
                                     ItemOverflowMenu(
@@ -586,6 +858,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                         }
                                     )
                                 }
+                            }
                             }
                             }
                         }
@@ -657,6 +930,13 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                         }
                     }
                 }
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 88.dp)
+        )
         }
     }
 
@@ -1667,6 +1947,169 @@ fun TimetableQrSheet(
                         ) { Text("Replace", fontWeight = FontWeight.Bold) }
                     }
                     TextButton(onClick = { scanned = null }) { Text("Scan another") }
+                }
+            }
+        }
+    }
+}
+
+/** Mini status badge for a class card: Present / Absent / Cancelled / Pending. */
+@Composable
+private fun AttendanceStatusPill(status: String?) {
+    val (label, fg, bg) = when (status) {
+        "PRESENT" -> Triple("Present", Color(0xFF4ADE80), Color(0xFF4ADE80).copy(alpha = 0.15f))
+        "ABSENT" -> Triple("Absent", Color(0xFFF87171), Color(0xFFF87171).copy(alpha = 0.15f))
+        "CANCELLED" -> Triple("Cancelled", Color(0xFFFBBF24), Color(0xFFFBBF24).copy(alpha = 0.15f))
+        else -> Triple("Pending", MaterialTheme.colorScheme.onSurfaceVariant,
+            MaterialTheme.colorScheme.surfaceVariant)
+    }
+    Text(
+        label,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = fg,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    )
+}
+
+/**
+ * Compact 1-month calendar for the quick-peek drawer: < > month arrows,
+ * "Today" pill, activity dots (attendance/extras = accent, exams = amber)
+ * and tap-to-select which shifts the visible week and collapses the drawer.
+ */
+@Composable
+private fun MonthCalendar(
+    month: java.time.YearMonth,
+    today: LocalDate,
+    selectedDate: LocalDate,
+    hasActivity: (LocalDate) -> Boolean,
+    hasExam: (LocalDate) -> Boolean,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onToday: () -> Unit,
+    onPick: (LocalDate) -> Unit
+) {
+    val cyber = LocalCyber.current
+    val accent = if (cyber) Color(0xFF00E5FF) else MaterialTheme.colorScheme.primary
+    AppCard(Modifier.padding(vertical = 4.dp).fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onPrevMonth, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Rounded.KeyboardArrowLeft, contentDescription = "Previous month",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Text(
+                    month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                TextButton(onClick = onToday) { Text("Today", fontWeight = FontWeight.Bold) }
+                IconButton(onClick = onNextMonth, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Rounded.KeyboardArrowRight, contentDescription = "Next month",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            // Weekday header (Monday-start, matching the app's week).
+            Row(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+                listOf("M", "T", "W", "T", "F", "S", "S").forEach { d ->
+                    Text(
+                        d,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+            }
+            // Day cells: leading blanks for Monday-alignment, then 1..N.
+            val first = month.atDay(1)
+            val leading = first.dayOfWeek.value - 1
+            val cells: List<LocalDate?> =
+                List<LocalDate?>(leading) { null } +
+                    (1..month.lengthOfMonth()).map { month.atDay(it) } +
+                    // Pad trailing blanks so every row has exactly 7 weighted cells.
+                    List((7 - ((leading + month.lengthOfMonth()) % 7)) % 7) { null }
+            cells.chunked(7).forEach { week ->
+                Row(Modifier.fillMaxWidth()) {
+                    week.forEach { date ->
+                        if (date == null) {
+                            Spacer(Modifier.weight(1f).aspectRatio(1f))
+                        } else {
+                            val isSel = date == selectedDate
+                            val isTodayCell = date == today
+                            val act = hasActivity(date)
+                            val exam = hasExam(date)
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f)
+                                    .padding(1.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (isSel) accent.copy(alpha = if (cyber) 0.28f else 0.18f)
+                                        else Color.Transparent
+                                    )
+                                    .border(
+                                        1.dp,
+                                        when {
+                                            isSel -> accent
+                                            isTodayCell -> MaterialTheme.colorScheme.outlineVariant
+                                            else -> Color.Transparent
+                                        },
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { onPick(date) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        date.dayOfMonth.toString(),
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSel || isTodayCell) FontWeight.Bold
+                                            else FontWeight.Normal,
+                                        color = if (isSel) accent
+                                            else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        modifier = Modifier.height(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (act) {
+                                            Box(
+                                                Modifier.size(3.dp)
+                                                    .clip(RoundedCornerShape(1.5.dp))
+                                                    .background(accent)
+                                            )
+                                        }
+                                        if (exam) {
+                                            Box(
+                                                Modifier.size(3.dp)
+                                                    .clip(RoundedCornerShape(1.5.dp))
+                                                    .background(Color(0xFFF59E0B))
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

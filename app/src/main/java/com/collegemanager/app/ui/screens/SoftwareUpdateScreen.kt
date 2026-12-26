@@ -227,9 +227,9 @@ fun SoftwareUpdateScreen(onBack: () -> Unit) {
                         }
                         AppUpdater.UpdateState.Verifying -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(
+                                com.collegemanager.app.ui.components.ShimmerBox(
                                     modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
+                                    cornerRadius = 9.dp
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Text(
@@ -270,9 +270,9 @@ fun SoftwareUpdateScreen(onBack: () -> Unit) {
                         }
                         AppUpdater.UpdateState.Checking -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(
+                                com.collegemanager.app.ui.components.ShimmerBox(
                                     modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
+                                    cornerRadius = 9.dp
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Text(

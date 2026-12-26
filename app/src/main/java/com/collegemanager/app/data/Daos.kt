@@ -97,6 +97,9 @@ interface AttendanceDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(attendance: Attendance): Long
 
+    @Query("DELETE FROM attendance WHERE subjectId = :subjectId AND date = :date")
+    suspend fun deleteForSubjectDate(subjectId: Long, date: String)
+
     @Query("""
         SELECT a.subjectId,
                SUM(CASE WHEN a.status = 'PRESENT' THEN 1 ELSE 0 END) * 100.0 / COUNT(*) AS percentage

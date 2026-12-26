@@ -35,12 +35,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -350,7 +352,7 @@ fun Modifier.bouncyClick(
 ): Modifier = composed {
     var isPressed by remember { mutableStateOf(false) }
     val scale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (isPressed) 0.94f else 1f,
+        targetValue = if (isPressed) 0.97f else 1f,
         animationSpec = androidx.compose.animation.core.spring(
             dampingRatio = 0.5f,
             stiffness = 1000f // high stiffness: instant 120fps reaction
@@ -867,12 +869,133 @@ fun ThemedProgress(
     color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
     trackColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceVariant
 ) {
+    // Smoothly animate both the fill and its color (red→amber→green morphs)
+    // so threshold crossings glide instead of snapping.
+    val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = progress().coerceIn(0f, 1f),
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.85f, stiffness = 300f
+        ),
+        label = "themedProgress"
+    )
+    val animatedColor by androidx.compose.animation.animateColorAsState(
+        targetValue = color,
+        animationSpec = androidx.compose.animation.core.tween(400),
+        label = "themedProgressColor"
+    )
     LinearProgressIndicator(
-        progress = progress,
-        color = color,
+        progress = { animatedProgress },
+        color = animatedColor,
         trackColor = trackColor,
         modifier = modifier
     )
+}
+
+/** True unless the system animator duration scale is 0 (reduced motion). */
+@Composable
+fun rememberSystemAnimationsEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        ) != 0f
+    }
+}
+
+/**
+ * Theme-matched diagonal shimmer sweep for loading placeholders.
+ * Falls back to a static tinted box when system animations are off.
+ */
+@Composable
+fun ShimmerBox(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 8.dp
+) {
+    val animationsOn = rememberSystemAnimationsEnabled()
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "shimmer")
+    val offset by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(
+                1200,
+                easing = androidx.compose.animation.core.LinearEasing
+            )
+        ),
+        label = "shimmerOffset"
+    )
+    Box(
+        modifier
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .then(
+                if (animationsOn) {
+                    Modifier.drawBehind {
+                        val w = size.width
+                        val h = size.height
+                        val x = -w * 0.4f + offset * w * 1.8f
+                        drawRect(
+                            brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.16f),
+                                    Color.Transparent
+                                ),
+                                start = androidx.compose.ui.geometry.Offset(x - h * 0.3f, 0f),
+                                end = androidx.compose.ui.geometry.Offset(x + h * 0.3f, h)
+                            ),
+                            size = androidx.compose.ui.geometry.Size(w, h)
+                        )
+                    }
+                } else Modifier
+            )
+    )
+}
+
+/**
+ * One-shot ~1s particle sparkle burst on a Canvas. [trigger] is a counter —
+ * increment it to replay the burst (e.g. on milestone crossings).
+ */
+@Composable
+fun SparkleBurst(
+    trigger: Int,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary
+) {
+    if (!rememberSystemAnimationsEnabled()) return
+    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(trigger) {
+        if (trigger > 0) {
+            progress.snapTo(0f)
+            progress.animateTo(
+                1f,
+                androidx.compose.animation.core.tween(1000,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            )
+        }
+    }
+    androidx.compose.foundation.Canvas(modifier) {
+        val t = progress.value
+        if (t <= 0f || t >= 1f) return@Canvas
+        val alpha = 1f - t
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val base = 10.dp.toPx()
+        repeat(14) { i ->
+            val angle = i * (Math.PI * 2.0 / 14.0) + i * 0.7
+            val jitter = 0.6f + ((i * 37) % 10) / 25f
+            val dist = (base + t * 30.dp.toPx()) * jitter
+            drawCircle(
+                color = color.copy(alpha = alpha * 0.9f),
+                radius = (1.6f - t * 0.9f).dp.toPx().coerceAtLeast(0.5f),
+                center = androidx.compose.ui.geometry.Offset(
+                    cx + kotlin.math.cos(angle).toFloat() * dist,
+                    cy + kotlin.math.sin(angle).toFloat() * dist
+                )
+            )
+        }
+    }
 }
 
 /** Long-press customization panel: accent color, underline, font style. */

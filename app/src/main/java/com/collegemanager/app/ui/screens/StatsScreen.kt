@@ -110,6 +110,11 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val overallPct = remember(totals) {
         if (totals.first > 0) totals.second * 100.0 / totals.first else null
     }
+    // Milestone sparkles: crossing back above the 75% safe threshold.
+    var safeSparkle by remember { mutableIntStateOf(0) }
+    LaunchedEffect(overallPct) {
+        if ((overallPct ?: 0.0) >= 75.0) safeSparkle++
+    }
 
     // Pending attendance for today (consolidated from the old Attendance tab).
     val today = LocalDate.now().toString()
@@ -176,16 +181,26 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Text(
-                                    overallPct?.let { "%.1f%%".format(it) } ?: "—",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = when {
-                                        overallPct == null -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        overallPct >= 75 -> SafeGreen
-                                        else -> MaterialTheme.colorScheme.error
-                                    }
-                                )
+                                Box {
+                                    com.collegemanager.app.ui.components.RollingNumberText(
+                                        text = overallPct?.let { "%.1f%%".format(it) } ?: "—",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = when {
+                                            overallPct == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            overallPct >= 75 -> SafeGreen
+                                            else -> MaterialTheme.colorScheme.error
+                                        }
+                                    )
+                                    com.collegemanager.app.ui.components.SparkleBurst(
+                                        safeSparkle,
+                                        Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .padding(start = 26.dp)
+                                            .size(40.dp),
+                                        color = SafeGreen
+                                    )
+                                }
                             }
                             Spacer(Modifier.height(8.dp))
                             ThemedProgress(
@@ -356,7 +371,7 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
-                                    Text(
+                                    com.collegemanager.app.ui.components.RollingNumberText(
                                         "%.1f%% attendance".format(percentages[subject.id] ?: 0.0),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -413,7 +428,7 @@ fun StatsScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                         )
                                     }
                                     if (pct != null) {
-                                        Text(
+                                        com.collegemanager.app.ui.components.RollingNumberText(
                                             "%.0f%%".format(pct),
                                             color = attColor,
                                             style = MaterialTheme.typography.titleMedium,
@@ -725,17 +740,29 @@ private fun AttendanceHeatmap(attendance: List<com.collegemanager.app.data.Atten
                 )
             }
             Spacer(Modifier.height(8.dp))
+            // 7-day streak milestone sparkle.
+            var streakSparkle by remember { mutableIntStateOf(0) }
+            LaunchedEffect(streak) { if (streak == 7) streakSparkle++ }
             Row(Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Current streak",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        "$streak day${if (streak == 1) "" else "s"}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                Box(Modifier.weight(1f)) {
+                    Column {
+                        Text(
+                            "Current streak",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        com.collegemanager.app.ui.components.RollingNumberText(
+                            "$streak day${if (streak == 1) "" else "s"}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    com.collegemanager.app.ui.components.SparkleBurst(
+                        streakSparkle,
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .size(44.dp),
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
                 Column(Modifier.weight(1f)) {

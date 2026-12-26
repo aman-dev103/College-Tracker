@@ -128,6 +128,12 @@ class AppRepository(private val db: AppDatabase, private val context: Context) {
         refreshWidget()
     }
 
+    /** Removes any attendance record for a subject on a date (undo path). */
+    suspend fun clearAttendance(subjectId: Long, date: String) {
+        db.attendanceDao().deleteForSubjectDate(subjectId, date)
+        refreshWidget()
+    }
+
     /** Logs a class as cancelled — excluded from attendance percentages. */
     suspend fun markClassCancelled(scheduleId: Long, subjectId: Long, date: String) {
         val existing = db.attendanceDao().getForSchedule(scheduleId, date)

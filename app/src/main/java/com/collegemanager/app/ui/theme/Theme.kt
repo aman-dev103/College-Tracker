@@ -343,7 +343,7 @@ fun CollegeManagerTheme(
         }
     }
 
-    val colorScheme = if (cyberMode) {
+    val baseScheme = if (cyberMode) {
         cyberScheme()
     } else if (amoledBlack && darkTheme) {
         // Dark/AMOLED must honor the selected accent like Light & Dim do —
@@ -373,6 +373,21 @@ fun CollegeManagerTheme(
             schemeFromSeed(raw, dark = false)
         }
     }
+
+    // Smooth theme-switch morph: crossfade the key surface/primary tokens so
+    // switching Cyber/Dark/Dim/Light/Terminal melts instead of hard-flashing.
+    val animBg by animateColorAsState(baseScheme.background, tween(250), label = "themeBg")
+    val animSurface by animateColorAsState(baseScheme.surface, tween(250), label = "themeSurface")
+    val animSurfVar by animateColorAsState(baseScheme.surfaceVariant, tween(250), label = "themeSurfVar")
+    val animPrimary by animateColorAsState(baseScheme.primary, tween(250), label = "themePrimary")
+    val animOnBg by animateColorAsState(baseScheme.onBackground, tween(250), label = "themeOnBg")
+    val colorScheme = baseScheme.copy(
+        background = animBg,
+        surface = animSurface,
+        surfaceVariant = animSurfVar,
+        primary = animPrimary,
+        onBackground = animOnBg
+    )
 
     val rippleColor = if (vibrantPop) {
         colorScheme.primary.copy(alpha = 0.22f)
