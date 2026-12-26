@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
@@ -56,6 +57,9 @@ val LocalOpenAbout = compositionLocalOf<(() -> Unit)?> { null }
 
 /** Opens the Help & Feedback screen — provided by the nav host, consumed by the menu. */
 val LocalOpenHelp = compositionLocalOf<(() -> Unit)?> { null }
+
+/** Opens the Software Update screen — provided by the nav host, consumed by the menu. */
+val LocalOpenUpdate = compositionLocalOf<(() -> Unit)?> { null }
 
 /**
  * Top space (status bar + floating header height) that scrollable content must
@@ -386,6 +390,7 @@ fun ProfileSheetMenu(actions: List<OverflowAction>) {
     var donateOpen by remember { mutableStateOf(false) }
     val openAbout = LocalOpenAbout.current
     val openHelp = LocalOpenHelp.current
+    val openUpdate = LocalOpenUpdate.current
     val pendingUpdate by AppUpdater.pendingUpdateVersion.collectAsState()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     // Icon tilts 45° (grid → diamond) while the menu is open; stiff spring snap.
@@ -436,6 +441,17 @@ fun ProfileSheetMenu(actions: List<OverflowAction>) {
                     .size(20.dp)
                     .graphicsLayer { rotationZ = iconRotation }
             )
+            // Update-available dot on the trigger itself.
+            if (pendingUpdate != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 5.dp, end = 5.dp)
+                        .size(8.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
         }
 
         DropdownMenu(
@@ -455,6 +471,7 @@ fun ProfileSheetMenu(actions: List<OverflowAction>) {
         ) {
             val items = listOf(
                 Triple("Settings", Icons.Default.Settings, false),
+                Triple("Software Update", Icons.Rounded.SystemUpdate, false),
                 Triple("Donate", Icons.Default.Favorite, true),
                 Triple("About", Icons.Outlined.Info, false),
                 Triple("Help / Feedback", Icons.AutoMirrored.Filled.Message, false)
@@ -473,6 +490,8 @@ fun ProfileSheetMenu(actions: List<OverflowAction>) {
                                 donateOpen = true
                             } else if (label == "About" && action == null) {
                                 openAbout?.invoke()
+                            } else if (label == "Software Update" && action == null) {
+                                openUpdate?.invoke()
                             } else if (label.startsWith("Help") && action == null) {
                                 openHelp?.invoke()
                             } else {
@@ -495,7 +514,7 @@ fun ProfileSheetMenu(actions: List<OverflowAction>) {
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    if (label == "About" && pendingUpdate != null) {
+                    if (label == "Software Update" && pendingUpdate != null) {
                         Spacer(Modifier.width(6.dp))
                         Box(
                             Modifier

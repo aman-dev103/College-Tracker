@@ -112,6 +112,7 @@ import com.collegemanager.app.ui.screens.SoftwareUpdateScreen
 import com.collegemanager.app.ui.screens.StatsScreen
 import com.collegemanager.app.ui.components.LocalOpenAbout
 import com.collegemanager.app.ui.components.LocalOpenHelp
+import com.collegemanager.app.ui.components.LocalOpenUpdate
 import com.collegemanager.app.ui.components.LocalTopBarScrollOffset
 import com.collegemanager.app.ui.theme.CollegeManagerTheme
 import com.collegemanager.app.ui.theme.LocalMotion
@@ -711,6 +712,9 @@ fun AppNav(vm: AppViewModel) {
             },
             LocalOpenHelp provides {
                 navController.navigate("help") { launchSingleTop = true }
+            },
+            LocalOpenUpdate provides {
+                navController.navigate("software_update") { launchSingleTop = true }
             }
         ) {
             key(startRoute) {
@@ -731,10 +735,7 @@ fun AppNav(vm: AppViewModel) {
             composable("settings") {
                 SettingsScreen(
                     vm,
-                    onBack = { navController.popBackStack() },
-                    onOpenUpdate = {
-                        navController.navigate("software_update") { launchSingleTop = true }
-                    }
+                    onBack = { navController.popBackStack() }
                 )
             }
             composable("about") {

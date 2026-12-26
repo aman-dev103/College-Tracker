@@ -50,7 +50,6 @@ import androidx.compose.material.icons.rounded.ScreenLockPortrait
 import androidx.compose.material.icons.rounded.SettingsApplications
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Start
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -96,8 +95,7 @@ import kotlin.math.*
 @Composable
 fun SettingsScreen(
     vm: AppViewModel,
-    onBack: () -> Unit,
-    onOpenUpdate: () -> Unit = {}
+    onBack: () -> Unit
 ) {
     val themeMode by AppSettings.themeMode.collectAsState()
     val accentArgb by AppSettings.accentArgb.collectAsState()
@@ -120,8 +118,6 @@ fun SettingsScreen(
     val keepScreenOn by AppSettings.keepScreenOn.collectAsState()
     val hapticsEnabled by AppSettings.hapticsEnabled.collectAsState()
     val hapticsIntensity by AppSettings.hapticsIntensity.collectAsState()
-    val updateState by com.collegemanager.app.updater.AppUpdater.state.collectAsState()
-    val pendingUpdate by com.collegemanager.app.updater.AppUpdater.pendingUpdateVersion.collectAsState()
     var showMarksStructureDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -1048,74 +1044,6 @@ fun SettingsScreen(
                     titleColor = MaterialTheme.colorScheme.error,
                     titleBold = true
                 )
-                SettingsDivider()
-                // Software Update — live status badge + chevron to the update screen.
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .bouncyClick {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onOpenUpdate()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        Modifier
-                            .size(34.dp)
-                            .background(Color(0xFF2563EB).copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.SystemUpdate, contentDescription = null,
-                            tint = Color(0xFF2563EB), modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "Software Update",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            when (val s = updateState) {
-                                is com.collegemanager.app.updater.AppUpdater.UpdateState.Available ->
-                                    "Update available • v${s.version}"
-                                com.collegemanager.app.updater.AppUpdater.UpdateState.UpToDate ->
-                                    "Up to date"
-                                is com.collegemanager.app.updater.AppUpdater.UpdateState.Downloading ->
-                                    "Downloading… ${(s.progress * 100).toInt()}%"
-                                com.collegemanager.app.updater.AppUpdater.UpdateState.ReadyToInstall ->
-                                    "Ready to install"
-                                else -> "Check for updates"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = when (updateState) {
-                                is com.collegemanager.app.updater.AppUpdater.UpdateState.Available ->
-                                    MaterialTheme.colorScheme.primary
-                                com.collegemanager.app.updater.AppUpdater.UpdateState.UpToDate ->
-                                    Color(0xFF34D399)
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
-                    if (pendingUpdate != null) {
-                        Box(
-                            Modifier
-                                .padding(end = 8.dp)
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
-                    }
-                    Icon(
-                        Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
                 SettingsDivider()
                 SettingsActionRow(
                     icon = Icons.Rounded.Info,
