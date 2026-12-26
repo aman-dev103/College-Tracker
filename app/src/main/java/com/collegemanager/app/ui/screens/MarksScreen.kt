@@ -142,12 +142,18 @@ fun MarksScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                             AnimatedVisibility(
                                 visible = expanded,
                                 enter = androidx.compose.animation.expandVertically(
-                                    androidx.compose.animation.core.tween(220)
+                                    androidx.compose.animation.core.spring(
+                                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioLowBouncy,
+                                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                                    )
                                 ) + androidx.compose.animation.fadeIn(
                                     androidx.compose.animation.core.tween(180)
                                 ),
                                 exit = androidx.compose.animation.shrinkVertically(
-                                    androidx.compose.animation.core.tween(200)
+                                    androidx.compose.animation.core.spring(
+                                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                                    )
                                 ) + androidx.compose.animation.fadeOut(
                                     androidx.compose.animation.core.tween(150)
                                 )
@@ -271,21 +277,18 @@ fun MarksDialog(
     onDismiss: () -> Unit,
     onSave: (Marks) -> Unit
 ) {
-    fun init(v: Int) = if (v < 0) 0 else v
-    var ct1 by remember { mutableIntStateOf(init(existing?.ct1 ?: -1)) }
-    var ct2 by remember { mutableIntStateOf(init(existing?.ct2 ?: -1)) }
-    var ia by remember { mutableIntStateOf(init(existing?.internalAssessment ?: -1)) }
-    var internals by remember { mutableIntStateOf(init(existing?.internalsCombined ?: -1)) }
-    var fin by remember { mutableIntStateOf(init(existing?.finalExam ?: -1)) }
-    var directTotal by remember { mutableIntStateOf(init(existing?.directTotal ?: -1)) }
+    // State keeps the raw sentinel: -1 = not entered, >= 0 = entered score.
+    // The scrub bar only ever emits 0..max, so -1 can only come from an
+    // explicit "Not Entered" reset — it can never be coerced to 0.
+    var ct1 by remember { mutableIntStateOf(existing?.ct1 ?: -1) }
+    var ct2 by remember { mutableIntStateOf(existing?.ct2 ?: -1) }
+    var ia by remember { mutableIntStateOf(existing?.internalAssessment ?: -1) }
+    var internals by remember { mutableIntStateOf(existing?.internalsCombined ?: -1) }
+    var fin by remember { mutableIntStateOf(existing?.finalExam ?: -1) }
+    var directTotal by remember { mutableIntStateOf(existing?.directTotal ?: -1) }
     val haptics = LocalHapticFeedback.current
-    // Wheels can't represent "unset" (-1) — track which sections the user
-    // actually scrolled so untouched fields stay -1 instead of saving 0.
-    var touched by remember { mutableStateOf(setOf<String>()) }
 
-    fun parse(v: Int, max: Int) = if (v < 0) -1 else v.coerceIn(0, max)
-    fun field(key: String, v: Int, max: Int, existingVal: Int) =
-        if (key in touched || existingVal >= 0 || v < 0) parse(v, max) else -1
+    fun field(v: Int, max: Int) = if (v < 0) -1 else v.coerceIn(0, max)
 
     var expandedSection by remember { mutableStateOf<String?>(null) }
 
@@ -302,11 +305,11 @@ fun MarksDialog(
         label: String,
         value: Int,
         max: Int,
-        existingVal: Int,
         onChange: (Int) -> Unit
     ) {
-        // Entered = explicitly set (touched) or already saved; -1 stays "not entered".
-        val entered = value >= 0 && (key in touched || existingVal >= 0)
+        // -1 = not entered; the scrub bar is only a 0..max editor, so -1 can
+        // only ever come from the explicit "Not Entered" reset below.
+        val entered = value >= 0
         Column {
             Row(
                 Modifier
@@ -348,11 +351,10 @@ fun MarksDialog(
             ) {
                 Column(Modifier.padding(bottom = 8.dp)) {
                     com.collegemanager.app.ui.components.FluidMarksScrubBar(
-                        value = if (value < 0) 0 else value,
+                        value = value.coerceAtLeast(0),
                         maxValue = max,
                         onValueChange = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            touched = touched + key
                             onChange(it)
                         },
                         label = "",
@@ -363,7 +365,6 @@ fun MarksDialog(
                         TextButton(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                touched = touched + key
                                 onChange(-1)
                             },
                             modifier = Modifier.align(Alignment.End)
@@ -396,24 +397,19 @@ fun MarksDialog(
                 .imeNestedScroll()) {
                 if (direct) {
                     MarksWheelSection("direct", "Total Marks (out of 100)",
-                        if (directTotal < 0) 0 else directTotal, 100,
-                        existing?.directTotal ?: -1) { directTotal = it }
+                        directTotal, 100) { directTotal = it }
                 } else {
                 if (combined) {
                     MarksWheelSection("internals", "Internals (max 40)",
-                        internals, Marks.MAX_INTERNALS_COMBINED,
-                        existing?.internalsCombined ?: -1) { internals = it }
+                        internals, Marks.MAX_INTERNALS_COMBINED) { internals = it }
                 } else {
-                    MarksWheelSection("ct1", "CT1 (max 15)", ct1, Marks.MAX_CT1,
-                        existing?.ct1 ?: -1) { ct1 = it }
-                    MarksWheelSection("ct2", "CT2 (max 15)", ct2, Marks.MAX_CT2,
-                        existing?.ct2 ?: -1) { ct2 = it }
+                    MarksWheelSection("ct1", "CT1 (max 15)", ct1, Marks.MAX_CT1) { ct1 = it }
+                    MarksWheelSection("ct2", "CT2 (max 15)", ct2, Marks.MAX_CT2) { ct2 = it }
                     MarksWheelSection("ia", "Internal Assessment (max 10)",
-                        ia, Marks.MAX_INTERNAL,
-                        existing?.internalAssessment ?: -1) { ia = it }
+                        ia, Marks.MAX_INTERNAL) { ia = it }
                 }
                 MarksWheelSection("final", "Final Exam (max $finalMax)",
-                    fin, finalMax, existing?.finalExam ?: -1) { fin = it }
+                    fin, finalMax) { fin = it }
                 }
             }
         },
@@ -424,21 +420,21 @@ fun MarksDialog(
                     if (direct) {
                         Marks(
                             subjectId = subject.id,
-                            directTotal = field("direct", directTotal, 100, existing?.directTotal ?: -1)
+                            directTotal = field(directTotal, 100)
                         )
                     } else if (combined) {
                         Marks(
                             subjectId = subject.id,
-                            internalsCombined = field("internals", internals, Marks.MAX_INTERNALS_COMBINED, existing?.internalsCombined ?: -1),
-                            finalExam = field("final", fin, finalMax, existing?.finalExam ?: -1)
+                            internalsCombined = field(internals, Marks.MAX_INTERNALS_COMBINED),
+                            finalExam = field(fin, finalMax)
                         )
                     } else {
                         Marks(
                             subjectId = subject.id,
-                            ct1 = field("ct1", ct1, Marks.MAX_CT1, existing?.ct1 ?: -1),
-                            ct2 = field("ct2", ct2, Marks.MAX_CT2, existing?.ct2 ?: -1),
-                            internalAssessment = field("ia", ia, Marks.MAX_INTERNAL, existing?.internalAssessment ?: -1),
-                            finalExam = field("final", fin, finalMax, existing?.finalExam ?: -1)
+                            ct1 = field(ct1, Marks.MAX_CT1),
+                            ct2 = field(ct2, Marks.MAX_CT2),
+                            internalAssessment = field(ia, Marks.MAX_INTERNAL),
+                            finalExam = field(fin, finalMax)
                         )
                     }
                 )

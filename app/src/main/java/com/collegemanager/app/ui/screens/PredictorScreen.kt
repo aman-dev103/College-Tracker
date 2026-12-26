@@ -136,20 +136,24 @@ fun PredictorScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                 )
                             } else {
                             val needed = customNeeded[p.subject.id]
+                            val finalScored = p.marks.finalExam >= 0
                             PredictionRow(
                                 "Target 1 (≥${target1Pct.toInt()}%)",
                                 needed?.first,
-                                finalMax
+                                finalMax,
+                                finalScored
                             )
                             PredictionRow(
                                 "Target 2 (≥${target2Pct.toInt()}%)",
                                 needed?.second,
-                                finalMax
+                                finalMax,
+                                finalScored
                             )
                             PredictionRow(
                                 "For CGPA ≥ %.1f".format(targetCgpa),
                                 p.neededForTargetCgpa,
-                                finalMax
+                                finalMax,
+                                finalScored
                             )
                             }
                         }
@@ -286,10 +290,11 @@ private fun ExperimentSandbox() {
 }
 
 @Composable
-private fun PredictionRow(label: String, needed: Int?, max: Int) {
+private fun PredictionRow(label: String, needed: Int?, max: Int, finalScored: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         val valueText = when {
+            finalScored -> "Scored"
             needed == null -> "Impossible"
             needed == 0 -> "Already secured"
             else -> "$needed / $max"
@@ -310,7 +315,7 @@ private fun PredictionRow(label: String, needed: Int?, max: Int) {
                 text,
                 fontWeight = FontWeight.SemiBold,
                 color = when {
-                    needed == null -> MaterialTheme.colorScheme.error
+                    !finalScored && needed == null -> MaterialTheme.colorScheme.error
                     else -> MaterialTheme.colorScheme.onSurface
                 }
             )

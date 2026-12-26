@@ -97,13 +97,15 @@ fun FluidMarksScrubBar(
     var lastEmitted by remember { mutableIntStateOf(coerced) }
     LaunchedEffect(coerced) { lastEmitted = coerced }
 
-    fun emit(v: Int) {
+    fun emit(v: Int, force: Boolean = false) {
         val snapped = v.coerceIn(0, maxValue)
         if (snapped != lastEmitted) {
             lastEmitted = snapped
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onValueChange(snapped)
         }
+        // force = explicit commit (typed value / stepper) — always delivered so a
+        // literal 0 can be entered even when the bar already displays 0.
+        if (force || snapped != coerced) onValueChange(snapped)
     }
 
     Column(modifier.fillMaxWidth()) {
@@ -214,7 +216,7 @@ fun FluidMarksScrubBar(
                         maxValue = maxValue,
                         enabled = enabled,
                         barColor = barColor,
-                        onCommit = { v -> emit(v) }
+                        onCommit = { v -> emit(v, force = true) }
                     )
                     if (suffix.isNotEmpty()) {
                         Text(

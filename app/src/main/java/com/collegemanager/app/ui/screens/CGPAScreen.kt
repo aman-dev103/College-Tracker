@@ -1,12 +1,17 @@
 package com.collegemanager.app.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,10 +22,10 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.*
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.*
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -39,12 +44,8 @@ import com.collegemanager.app.ui.components.OverflowAction
 import com.collegemanager.app.ui.components.ScreenScaffold
 import com.collegemanager.app.ui.components.LocalScreenHeaderInset
 import com.collegemanager.app.ui.components.listBottomClearance
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlin.math.roundToInt
 
-private val WheelItemHeight = 44.dp
-private val WheelVisibleItems = 3
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -114,7 +115,7 @@ fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // ---- Semester wheel picker ----
+            // ---- Semester pill strip ----
             item {
                 Text(
                     "Current Semester",
@@ -439,60 +440,70 @@ fun CGPAScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     }
 }
 
-/** Snapping 3-item vertical wheel: Sem 1..8. */
+/** Horizontal pill strip: Sem 1..8 — scrolls sideways, never fights page scroll. */
 @Composable
 private fun SemesterWheel(selected: Int, onSelect: (Int) -> Unit) {
     val haptics = LocalHapticFeedback.current
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (selected - 1).coerceIn(0, 7))
-
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex }
-            .distinctUntilChanged()
-            .drop(1) // skip the initial composition emission — no haptic on tab open
-            .collect { idx ->
-                val sem = (idx + 1).coerceIn(1, 8)
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onSelect(sem)
-            }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(WheelItemHeight * WheelVisibleItems)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Extra end padding so Sem 8 is always fully reachable when scrolled.
+        contentPadding = PaddingValues(start = 0.dp, end = 16.dp)
     ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                vertical = WheelItemHeight // centers first item
-            ),
-            flingBehavior = androidx.compose.foundation.gestures.snapping
-                .rememberSnapFlingBehavior(listState)
-        ) {
-            items(
-                8,
-                key = { "sem_${it + 1}" },
-                contentType = { "semester_wheel" }
-            ) { idx ->
-                val sem = idx + 1
-                val isSel = sem == selected
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(WheelItemHeight),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "Sem $sem",
-                        fontSize = if (isSel) 20.sp else 15.sp,
-                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isSel) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+        items(
+            8,
+            key = { "sem_${it + 1}" },
+            contentType = { "semester_pill" }
+        ) { idx ->
+            val sem = idx + 1
+            val isSel = sem == selected
+            val bg by animateColorAsState(
+                targetValue = if (isSel) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "semPillBg"
+            )
+            val fg by animateColorAsState(
+                targetValue = if (isSel) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "semPillFg"
+            )
+            val scale by animateFloatAsState(
+                targetValue = if (isSel) 1.05f else 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "semPillScale"
+            )
+            Box(
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(RoundedCornerShape(50))
+                    .background(bg)
+                    .border(
+                        1.dp,
+                        if (isSel) Color.Transparent
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        RoundedCornerShape(50)
                     )
-                }
+                    .clickable {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect(sem)
+                    }
+                    .padding(horizontal = 16.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    "Sem $sem",
+                    fontSize = 14.sp,
+                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                    color = fg,
+                    maxLines = 1
+                )
             }
         }
     }
