@@ -265,15 +265,55 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             // Two-line day+date picker with activity dots — no boxes, spring selection.
             // Lives inside the list so it scrolls away under the header.
             item {
+            // Cyber gets the signature neon gradient border + soft layered glow;
+            // other themes keep a clean hairline.
+            val cyberStrip = LocalCyber.current
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (cyberStrip) Modifier.drawBehind {
+                            val pad = 8.dp.toPx()
+                            val stroke = 7.dp.toPx()
+                            val r = androidx.compose.ui.geometry.CornerRadius(24.dp.toPx())
+                            // Two translucent strokes biased outward = neon halo.
+                            drawRoundRect(
+                                color = Color(0xFF00E5FF).copy(alpha = 0.10f),
+                                topLeft = androidx.compose.ui.geometry.Offset(-pad, -pad),
+                                size = androidx.compose.ui.geometry.Size(
+                                    size.width + pad * 2, size.height + pad * 2
+                                ),
+                                cornerRadius = r,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke)
+                            )
+                            drawRoundRect(
+                                color = Color(0xFFFF2EC4).copy(alpha = 0.08f),
+                                topLeft = androidx.compose.ui.geometry.Offset(-pad * 0.6f, -pad * 0.6f),
+                                size = androidx.compose.ui.geometry.Size(
+                                    size.width + pad * 1.2f, size.height + pad * 1.2f
+                                ),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(21.dp.toPx()),
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke * 0.6f)
+                            )
+                        } else Modifier
+                    )
+            ) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = BorderStroke(
+                border = if (cyberStrip) null else BorderStroke(
                     1.dp,
-                    if (LocalCyber.current) Color(0x33FFFFFF)
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                 ),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (cyberStrip) Modifier.border(
+                            1.3.dp,
+                            com.collegemanager.app.ui.theme.CyberBorderBrush,
+                            RoundedCornerShape(18.dp)
+                        ) else Modifier
+                    )
             ) {
                 Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
                     dayOrder.forEach { dow ->
@@ -394,6 +434,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                         }
                     }
                 }
+            }
             }
             }
 
