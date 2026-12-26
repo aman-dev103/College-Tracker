@@ -39,6 +39,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -265,12 +266,16 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             // Lives inside the list so it scrolls away under the header.
             item {
             Surface(
-                shape = RoundedCornerShape(50),
+                shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = if (LocalCyber.current) BorderStroke(1.dp, Color(0x33FFFFFF)) else null,
+                border = BorderStroke(
+                    1.dp,
+                    if (LocalCyber.current) Color(0x33FFFFFF)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(Modifier.padding(4.dp)) {
+                Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
                     dayOrder.forEach { dow ->
                         val isSel = selectedDay == dow
                         val isToday = dow == todayDate.dayOfWeek.value
@@ -323,7 +328,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                     }
                                     selectedDay = dow
                                 }
-                                .padding(vertical = 8.dp, horizontal = 2.dp)
+                                .padding(vertical = 6.dp, horizontal = 2.dp)
                                 .graphicsLayer { scaleX = dayScale; scaleY = dayScale },
                             contentAlignment = Alignment.Center
                         ) {
@@ -341,12 +346,23 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                 )
                                 Text(
                                     cellDate.dayOfMonth.toString(),
-                                    color = if (isSel) MaterialTheme.colorScheme.onSurface
-                                    else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSel) accent
+                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                                    fontWeight = if (isSel) FontWeight.ExtraBold
+                                    else FontWeight.SemiBold,
                                     fontSize = 15.sp,
                                     maxLines = 1
                                 )
+                                if (isSel && isToday) {
+                                    Text(
+                                        "TODAY",
+                                        color = accent,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 8.sp,
+                                        letterSpacing = 0.5.sp,
+                                        maxLines = 1
+                                    )
+                                }
                                 // Activity dots: cyan = class, amber = exam.
                                 Box(
                                     Modifier.height(6.dp),
@@ -373,16 +389,6 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                             )
                                         }
                                     }
-                                }
-                                if (isSel && isToday) {
-                                    Text(
-                                        "TODAY",
-                                        color = accent,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 7.sp,
-                                        letterSpacing = 0.5.sp,
-                                        maxLines = 1
-                                    )
                                 }
                             }
                         }
@@ -435,33 +441,36 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                 }
             } else {
                 item {
-                        Column(Modifier.padding(vertical = 4.dp)) {
-                            // Ambient time-of-day glow: one static radial gradient
-                            // drawn once on the GPU — zero continuous animation cost.
-                            val hour = LocalTime.now().hour
-                            val glowColor = when (hour) {
-                                in 5..11 -> Color(0xFFFFB066)   // warm amber morning
-                                in 12..17 -> Color(0xFF38BDF8)  // crisp cyan afternoon
-                                else -> Color(0xFF8B5CF6)      // deep indigo/violet night
-                            }
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .drawBehind {
-                                        drawRect(
-                                            brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                                                colors = listOf(
-                                                    glowColor.copy(alpha = 0.14f),
-                                                    Color.Transparent
-                                                ),
-                                                center = androidx.compose.ui.geometry.Offset(
-                                                    size.width * 0.5f, -size.height * 0.4f
-                                                ),
-                                                radius = size.width * 0.9f
-                                            )
+                        // Ambient time-of-day glow drawn on the whole header
+                        // column (not the Text) — radius stays smaller than the
+                        // distance to every edge so it fades to transparent
+                        // before any boundary: zero hard rectangular edges.
+                        val hour = LocalTime.now().hour
+                        val glowColor = when (hour) {
+                            in 5..11 -> Color(0xFFFFB066)   // warm amber morning
+                            in 12..17 -> Color(0xFF38BDF8)  // crisp cyan afternoon
+                            else -> Color(0xFF8B5CF6)      // deep indigo/violet night
+                        }
+                        Column(
+                            Modifier
+                                .padding(vertical = 4.dp)
+                                .drawBehind {
+                                    // radius < distance to nearest edge (0.35h)
+                                    // ⇒ every edge samples fully-transparent stop.
+                                    drawRect(
+                                        brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                                            colors = listOf(
+                                                glowColor.copy(alpha = 0.15f),
+                                                Color.Transparent
+                                            ),
+                                            center = androidx.compose.ui.geometry.Offset(
+                                                size.width * 0.5f, size.height * 0.35f
+                                            ),
+                                            radius = size.height * 0.33f
                                         )
-                                    }
-                            ) {
+                                    )
+                                }
+                        ) {
                             Text(
                                 greeting,
                                 style = MaterialTheme.typography.displaySmall.copy(
@@ -482,8 +491,12 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                     }
                                 )
                             )
-                            }
-                            // Date subheader doubles as the month-drawer toggle.
+                            // Accent-tinted, softly glowing date subheader that
+                            // doubles as the month-drawer toggle.
+                            val accent = if (LocalCyber.current) Color(0xFF80F5FF)
+                                else MaterialTheme.colorScheme.primary
+                            val isDarkBg = MaterialTheme.colorScheme.background
+                                .luminance() < 0.5f
                             val chevronRot by androidx.compose.animation.core.animateFloatAsState(
                                 targetValue = if (monthDrawerOpen) 180f else 0f,
                                 animationSpec = androidx.compose.animation.core.spring(
@@ -502,14 +515,22 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                             ) {
                                 Text(
                                     todayLabel,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                        shadow = if (isDarkBg || LocalCyber.current)
+                                            androidx.compose.ui.graphics.Shadow(
+                                                color = accent.copy(alpha = 0.55f),
+                                                offset = androidx.compose.ui.geometry.Offset.Zero,
+                                                blurRadius = 12f
+                                            )
+                                        else null
+                                    ),
+                                    color = accent
                                 )
                                 Icon(
                                     Icons.Rounded.KeyboardArrowDown,
                                     contentDescription = if (monthDrawerOpen) "Hide month" else "Show month",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = accent,
                                     modifier = Modifier
                                         .padding(start = 2.dp)
                                         .graphicsLayer { rotationZ = chevronRot }
