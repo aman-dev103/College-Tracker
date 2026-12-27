@@ -220,6 +220,7 @@ private fun ExperimentSandbox() {
                         onValueChange = { row.label = it.take(24) },
                         label = { Text("Subject ${index + 1}") },
                         singleLine = true,
+                        maxLines = 1,
                         modifier = Modifier.weight(1.5f)
                     )
                     OutlinedTextField(
@@ -236,8 +237,9 @@ private fun ExperimentSandbox() {
                                 (singleDot && (value == null || value <= 10.0))
                             if (acceptable) row.gp = filtered
                         },
-                        label = { Text("GP (≤10)") },
+                        label = { Text("GP") },
                         singleLine = true,
+                        maxLines = 1,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                             keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
                         ),
@@ -259,6 +261,7 @@ private fun ExperimentSandbox() {
                         },
                         label = { Text("Cr") },
                         singleLine = true,
+                        maxLines = 1,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                             keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
                         ),
