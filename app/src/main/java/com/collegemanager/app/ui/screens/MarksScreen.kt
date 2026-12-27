@@ -151,8 +151,8 @@ fun MarksScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                                 ),
                                 exit = androidx.compose.animation.shrinkVertically(
                                     androidx.compose.animation.core.spring(
-                                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-                                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioLowBouncy,
+                                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
                                     )
                                 ) + androidx.compose.animation.fadeOut(
                                     androidx.compose.animation.core.tween(150)

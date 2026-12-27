@@ -185,11 +185,11 @@ private fun ExperimentSandbox() {
 
     // Recompute on every keystroke — trivial math, no need to offload.
     var sumGpCr = 0.0
-    var sumCr = 0
+    var sumCr = 0.0
     rows.forEach { r ->
         val gp = r.gp.toDoubleOrNull()
-        val cr = r.credits.toIntOrNull()
-        if (gp != null && cr != null && cr > 0 && gp in 0.0..10.0) {
+        val cr = r.credits.toDoubleOrNull()
+        if (gp != null && cr != null && cr > 0.0 && gp in 0.0..10.0) {
             sumGpCr += gp * cr
             sumCr += cr
         }
@@ -224,11 +224,19 @@ private fun ExperimentSandbox() {
                     )
                     OutlinedTextField(
                         value = row.gp,
-                        onValueChange = {
-                            row.gp = it.filter { c -> c.isDigit() || c == '.' }
-                                .take(4)
+                        onValueChange = { input ->
+                            // Digits + at most one dot, hard-capped at 10.0 —
+                            // rejects the keystroke immediately when exceeded.
+                            val filtered = input
+                                .filter { c -> c.isDigit() || c == '.' }
+                                .take(5)
+                            val singleDot = filtered.count { it == '.' } <= 1
+                            val value = filtered.toDoubleOrNull()
+                            val acceptable = filtered.isEmpty() || filtered == "." ||
+                                (singleDot && (value == null || value <= 10.0))
+                            if (acceptable) row.gp = filtered
                         },
-                        label = { Text("GP") },
+                        label = { Text("GP (≤10)") },
                         singleLine = true,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                             keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
@@ -237,11 +245,22 @@ private fun ExperimentSandbox() {
                     )
                     OutlinedTextField(
                         value = row.credits,
-                        onValueChange = { row.credits = it.filter(Char::isDigit).take(2) },
+                        onValueChange = { input ->
+                            // Simple decimals allowed (1.5, 2.5…): digits +
+                            // at most one dot; must stay > 0 when complete.
+                            val filtered = input
+                                .filter { c -> c.isDigit() || c == '.' }
+                                .take(4)
+                            val singleDot = filtered.count { it == '.' } <= 1
+                            val value = filtered.toDoubleOrNull()
+                            val acceptable = filtered.isEmpty() || filtered == "." ||
+                                (singleDot && (value == null || value > 0.0))
+                            if (acceptable) row.credits = filtered
+                        },
                         label = { Text("Cr") },
                         singleLine = true,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
                         ),
                         modifier = Modifier.weight(0.7f)
                     )

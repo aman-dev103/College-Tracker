@@ -1750,7 +1750,7 @@ fun TimetableQrSheet(
     var scanned by remember {
         mutableStateOf<AppRepository.QrTimetable?>(null)
     }
-    var scanFailed by remember { mutableStateOf(false) }
+    var showScanner by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -1763,52 +1763,29 @@ fun TimetableQrSheet(
         }
     }
 
-    // Direct StartActivityForResult + CaptureActivity avoids ScanContract's
-    // legacy request-code path ("Can only use lower 16 bits for requestCode").
-    val scanLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        try {
-            val parsed = com.google.zxing.integration.android.IntentIntegrator
-                .parseActivityResult(result.resultCode, result.data)
-            val text = parsed?.contents
-            if (text == null) {
-                scanFailed = true
-            } else {
-                scanned = vm.parseQrPayload(text)
-                scanFailed = scanned == null
-            }
-        } catch (e: Exception) {
-            scanFailed = true
-            android.widget.Toast.makeText(
-                context, "Scan failed: ${e.message ?: "unknown error"}",
-                android.widget.Toast.LENGTH_LONG
-            ).show()
-        }
-    }
-
-    fun launchScanner() {
-        try {
-            val intent = android.content.Intent(
-                context, com.journeyapps.barcodescanner.CaptureActivity::class.java
-            ).apply {
-                putExtra(
-                    com.google.zxing.client.android.Intents.Scan.FORMATS, "QR_CODE"
-                )
-                putExtra(
-                    com.google.zxing.client.android.Intents.Scan.PROMPT_MESSAGE,
-                    "Scan timetable QR"
-                )
-                putExtra(
-                    com.google.zxing.client.android.Intents.Scan.BEEP_ENABLED, false
-                )
-            }
-            scanLauncher.launch(intent)
-        } catch (e: Exception) {
-            android.widget.Toast.makeText(
-                context, "Scanner unavailable: ${e.message ?: e.javaClass.simpleName}",
-                android.widget.Toast.LENGTH_LONG
-            ).show()
+    // Full-screen native scanner (CameraX + ML Kit) shown in a Dialog so it
+    // overlays the bottom sheet edge-to-edge in portrait.
+    if (showScanner) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showScanner = false },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            QrScannerScreen(
+                onQrDetected = { text ->
+                    val qr = vm.parseQrPayload(text)
+                    if (qr != null) {
+                        scanned = qr
+                        showScanner = false
+                        true
+                    } else {
+                        false
+                    }
+                },
+                onClose = { showScanner = false }
+            )
         }
     }
 
@@ -1819,7 +1796,7 @@ fun TimetableQrSheet(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            launchScanner()
+            showScanner = true
         } else {
             val activity = context as? android.app.Activity
             val canAskAgain = activity
@@ -1869,7 +1846,7 @@ fun TimetableQrSheet(
         val granted = androidx.core.content.ContextCompat.checkSelfPermission(
             context, android.Manifest.permission.CAMERA
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (granted) launchScanner()
+        if (granted) showScanner = true
         else cameraPermLauncher.launch(android.Manifest.permission.CAMERA)
     }
 
@@ -1979,17 +1956,9 @@ fun TimetableQrSheet(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (scanFailed) {
-                        Text(
-                            "Couldn't read that code — make sure it's a College Tracker timetable QR.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
                     Button(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            scanFailed = false
                             onScanClick()
                         },
                         modifier = Modifier.fillMaxWidth().height(50.dp),
