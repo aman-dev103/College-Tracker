@@ -13,8 +13,8 @@ android {
         applicationId = "com.collegemanager.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "1.29"
+        versionCode = 32
+        versionName = "2.0"
 
         // Keep only mobile ABIs — drops x86/x86_64 emulator bloat.
         ndk {
